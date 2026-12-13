@@ -1,41 +1,35 @@
 # NordQueue
 
-Independent Velocity queue, priority access, failover, rotating Action Bar messages, notices, TAB presentation, and server-list label in one plugin. NordQueue 2.0.5 keeps all settings separated inside one directory:
+Queue players on Velocity, give priority access and send players to a waiting server when the main server goes offline.
 
-- `plugins/nordqueue/config.properties` — queue, priority, failover, and NordBans database path
-- `plugins/nordqueue/notice.properties` — recurring queue notices
-- `plugins/nordqueue/tab.properties` — queue TAB presentation
-- `plugins/nordqueue/actionbar.properties` — rotating bottom-screen messages and interval
-- `plugins/nordqueue/ping.properties` — server-list version label
-- `plugins/nordqueue/priority.db` — priority players
+## Install
 
-## Rotating Action Bar
+1. Download [NordQueue-2.0.5.jar](https://github.com/NetGraniz/NordQueue/releases/download/v2.0.5/NordQueue-2.0.5.jar).
+2. Stop your Velocity proxy. Put the JAR in its `plugins` folder. Remove any older NordQueue JAR.
+3. Start it to create the settings files.
 
-`actionbar.properties` accepts `interval-seconds` and a contiguous list of `message.1` through `message.20`. Changes apply through `/nordqueue reload`.
+Built for Velocity 4.2.1 (snapshot) with Java 25.
 
-Available placeholders are `<position>`, `<size>`, `<regular_size>`, `<priority_size>`, `<estimate>`, `<priority_estimate>`, `<regular_estimate>`, and `<skipped_last_hour>`. The last value counts successful priority admissions during the previous hour of the current proxy process.
+## First setup
 
-## NordBans integration
+1. Register two servers in Velocity's `velocity.toml` under `[servers]`. One hosts waiting players and the other runs the game.
+2. Open `plugins/nordqueue/config.properties`. Set `queue-server` and `main-server` to the registered names, not IP addresses. The defaults are `queue` and `main`.
+3. Set `main-capacity` to the number of players you want on the game server. It defaults to 100. The default `minimum-wait-seconds` is 5, so even an empty queue can have a short wait.
+4. Run `/nordqueue reload`, then `/nordqueue health`.
 
-Set `nordbans-database-path` in `config.properties` to the NordBans `bans.db` file. Relative paths resolve from `plugins/nordqueue`.
+## Permissions and priority
 
-NordQueue opens the database read-only and refreshes an immutable in-memory snapshot asynchronously. There is no plugin-message ban channel and no duplicate proxy ban store. If a configured database becomes unreadable, ban-sensitive admission fails closed and `/nordqueue health` reports the problem.
+Give staff `nordqueue.admin` on Velocity for all commands below and the two above. Players need no permission to join the queue.
 
-## Commands
+- `/nordqueue priority add Alex` gives Alex priority.
+- `/nordqueue priority status Alex` checks it.
+- `/nordqueue priority remove Alex` takes it away.
 
-- `/nordqueue health`
-- `/nordqueue reload`
-- `/nordqueue priority add|remove|status <player>`
+## Optional settings
 
-The single reload command validates and refreshes all current component settings.
-
-## Platform
-
-- Java 25
-- Velocity 4.2.1 snapshot used by the project
-- SQLite JDBC is shaded into the release JAR
-
-See [BUILDING.md](BUILDING.md) for the verified build command.
+- Edit `notice.properties` for reminders, `tab.properties` for the player list and `ping.properties` for the server list label.
+- In `actionbar.properties`, number messages from `message.1` to `message.20` without gaps. Try `message.1=Position <position> of <size>`. Set `interval-seconds` to change how often messages rotate.
+- If you use NordBans, point `nordbans-database-path` to its readable `bans.db`. Relative paths start in `plugins/nordqueue`. An unreadable configured database can block entry. Check `/nordqueue health` if players cannot join.
 
 ## License
 
