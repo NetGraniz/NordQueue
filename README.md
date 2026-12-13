@@ -8,7 +8,7 @@ Queue players on Velocity, give priority access and send players to a waiting se
 2. Stop your Velocity proxy. Put the JAR in its `plugins` folder. Remove any older NordQueue JAR.
 3. Start it to create the settings files.
 
-Built for Velocity 4.2.1 (snapshot) with Java 25.
+Works with Minecraft 26.3 game servers. Built for Velocity 4.2.1 (snapshot) with Java 25.
 
 ## First setup
 
