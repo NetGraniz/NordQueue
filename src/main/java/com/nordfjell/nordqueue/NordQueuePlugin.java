@@ -7,6 +7,7 @@ import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.PostLoginEvent;
+import com.velocitypowered.api.event.connection.PreLoginEvent;
 import com.velocitypowered.api.event.player.KickedFromServerEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent;
@@ -53,7 +54,7 @@ import java.util.concurrent.ScheduledExecutorService;
 @Plugin(
         id = "nordqueue",
         name = "NordQueue",
-        version = "2.0.5",
+        version = "2.0.6",
         description = "Lightweight queue and backend failover for Nord Fjell",
         authors = {"Nord Fjell"}
 )
@@ -81,7 +82,6 @@ public final class NordQueuePlugin {
     private QueueNoticeFeature notices;
     private QueueTabFeature queueTab;
     private QueueActionBarFeature actionBar;
-    private PingFeature pingFeature;
     private final Object admissionHistoryLock = new Object();
     private final Deque<Long> admissionHistory = new ArrayDeque<>();
     private String reportedBanProblem = "";
@@ -103,10 +103,22 @@ public final class NordQueuePlugin {
         queueTab=new QueueTabFeature(this,proxy,logger,dataDirectory.resolve("tab.properties"));
         actionBar=new QueueActionBarFeature(this,proxy,logger,dataDirectory.resolve("actionbar.properties"));
         notices.start();queueTab.start();actionBar.start();
-        pingFeature=new PingFeature(this,proxy,logger,dataDirectory.resolve("ping.properties"));pingFeature.start();
         registerCommands();
         startTasks();
         logger.info("NordQueue enabled: {} -> {}", settings.queueServer, settings.mainServer);
+    }
+
+    @Subscribe
+    public void onPreLogin(PreLoginEvent event) {
+        Settings config = settings;
+        int protocol = event.getConnection().getProtocolVersion().getProtocol();
+        if (event.getResult().isAllowed() && protocol >= 0 && (protocol < config.minimumClientProtocol
+                || protocol > config.maximumClientProtocol)) {
+            event.setResult(PreLoginEvent.PreLoginComponentResult.denied(
+                    Component.text("Failed to connect to the server.")
+                            .append(Component.newline())
+                            .append(Component.text("Supported Minecraft versions: " + config.supportedClientVersions))));
+        }
     }
 
     @Subscribe
@@ -139,7 +151,6 @@ public final class NordQueuePlugin {
             if(notices!=null)notices.stop();
             if(queueTab!=null)queueTab.stop();
             if(actionBar!=null)actionBar.stop();
-        if(pingFeature!=null)pingFeature.stop();
             BanDatabaseReader reader=banReader;if(reader!=null)reader.close();
             if(banReaderWorker!=null)banReaderWorker.shutdownNow();
         }
@@ -577,6 +588,9 @@ public final class NordQueuePlugin {
             putDefault(properties, "ban-message", defaults.banMessage);
             putDefault(properties, "ban-expired-message", defaults.banExpiredMessage);
             putDefault(properties, "nordbans-database-path", defaults.nordBansDatabasePath);
+            putDefault(properties, "minimum-client-protocol", Integer.toString(defaults.minimumClientProtocol));
+            putDefault(properties, "maximum-client-protocol", Integer.toString(defaults.maximumClientProtocol));
+            putDefault(properties, "supported-client-versions", defaults.supportedClientVersions);
             try (OutputStream output = Files.newOutputStream(config)) {
                 properties.store(output, "NordQueue configuration. MiniMessage formatting is supported.");
             }
@@ -655,7 +669,7 @@ public final class NordQueuePlugin {
                 queueReload(invocation.source(),true);
                 return;
             }
-            if(arguments.length==1&&arguments[0].equalsIgnoreCase("health")){invocation.source().sendPlainMessage((notices==null?"notices=unavailable":notices.health())+"; "+(queueTab==null?"tab=unavailable":queueTab.health())+"; "+(actionBar==null?"actionbar=unavailable":actionBar.health())+"; "+(pingFeature==null?"ping=unavailable":pingFeature.health())+"; bans="+(banReader==null?"disabled":banReader.problem().isEmpty()?"ready":banReader.problem()));return;}
+            if(arguments.length==1&&arguments[0].equalsIgnoreCase("health")){invocation.source().sendPlainMessage((notices==null?"notices=unavailable":notices.health())+"; "+(queueTab==null?"tab=unavailable":queueTab.health())+"; "+(actionBar==null?"actionbar=unavailable":actionBar.health())+"; bans="+(banReader==null?"disabled":banReader.problem().isEmpty()?"ready":banReader.problem()));return;}
             if (arguments.length == 3 && arguments[0].equalsIgnoreCase("priority")) {
                 managePriority(invocation.source(), arguments[1], arguments[2]);
                 return;
@@ -677,7 +691,6 @@ public final class NordQueuePlugin {
                     if(ok&&queueTab!=null)ok=queueTab.reload();
                     if(ok&&all&&actionBar!=null)ok=actionBar.reload();
                     if(ok&&all&&notices!=null&&!notices.reload(source))ok=false;
-                    if(ok&&all&&pingFeature!=null&&!pingFeature.reload(source))ok=false;
                     source.sendPlainMessage(ok?"NordQueue configuration reloaded.":"NordQueue reload rejected; previous settings retained.");
                 }catch(RuntimeException error){logger.error("NordQueue reload failed",error);source.sendPlainMessage("NordQueue reload failed; previous settings retained.");}
                 finally{settingsReloadPending.set(false);}
@@ -772,8 +785,21 @@ public final class NordQueuePlugin {
             String banSubtitle,
             String banMessage,
             String banExpiredMessage,
-            String nordBansDatabasePath
+            String nordBansDatabasePath,
+            int minimumClientProtocol,
+            int maximumClientProtocol,
+            String supportedClientVersions
     ) {
+        private Settings {
+            if (minimumClientProtocol < 0 || maximumClientProtocol < minimumClientProtocol) {
+                throw new IllegalArgumentException("Invalid client protocol range");
+            }
+            if ((minimumClientProtocol != 0 || maximumClientProtocol != Integer.MAX_VALUE)
+                    && supportedClientVersions.isBlank()) {
+                throw new IllegalArgumentException("supported-client-versions is required for a custom protocol range");
+            }
+        }
+
         private static Settings defaults() {
             return new Settings(
                     "queue", "main", 100, 5L, 1L, 5L, 30L, 1000L, 2200L, CenterTextSize.LARGE,
@@ -790,7 +816,7 @@ public final class NordQueuePlugin {
                     "<gray><reason> • <remaining> remaining</gray>",
                     "<red>You are temporarily banned.</red><newline><gray>Reason: <white><reason></white></gray><newline><gray>Remaining: <white><remaining></white></gray>",
                     "<green>Your temporary ban has expired. You joined the end of the queue.</green>",
-                    ""
+                    "", 0, Integer.MAX_VALUE, ""
             );
         }
 
@@ -820,7 +846,10 @@ public final class NordQueuePlugin {
                     p.getProperty("ban-subtitle", d.banSubtitle),
                     p.getProperty("ban-message", d.banMessage),
                     p.getProperty("ban-expired-message", d.banExpiredMessage),
-                    p.getProperty("nordbans-database-path", d.nordBansDatabasePath)
+                    p.getProperty("nordbans-database-path", d.nordBansDatabasePath),
+                    Integer.parseInt(p.getProperty("minimum-client-protocol", Integer.toString(d.minimumClientProtocol)).trim()),
+                    Integer.parseInt(p.getProperty("maximum-client-protocol", Integer.toString(d.maximumClientProtocol)).trim()),
+                    p.getProperty("supported-client-versions", d.supportedClientVersions).trim()
             );
         }
 

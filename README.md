@@ -4,7 +4,7 @@ Queue players on Velocity, give priority access and send players to a waiting se
 
 ## Install
 
-1. Download [NordQueue-2.0.5.jar](https://github.com/NetGraniz/NordQueue/releases/download/v2.0.5/NordQueue-2.0.5.jar).
+1. Download [the latest NordQueue release](https://github.com/NetGraniz/NordQueue/releases/latest).
 2. Stop your Velocity proxy. Put the JAR in its `plugins` folder. Remove any older NordQueue JAR.
 3. Start it to create the settings files.
 
@@ -27,7 +27,8 @@ Give staff `nordqueue.admin` on Velocity for all commands below and the two abov
 
 ## Optional settings
 
-- Edit `notice.properties` for reminders, `tab.properties` for the player list and `ping.properties` for the server list label.
+- Edit `notice.properties` for reminders and `tab.properties` for the player list. Velocity supplies the server-list version label.
+- To reject incompatible clients during login, set `minimum-client-protocol`, `maximum-client-protocol`, and the displayed `supported-client-versions` in `config.properties`. The default range adds no login restrictions.
 - In `actionbar.properties`, number messages from `message.1` to `message.20` without gaps. Try `message.1=Position <position> of <size>`. Set `interval-seconds` to change how often messages rotate.
 - If you use NordBans, point `nordbans-database-path` to its readable `bans.db`. Relative paths start in `plugins/nordqueue`. An unreadable configured database can block entry. Check `/nordqueue health` if players cannot join.
 
