@@ -54,7 +54,7 @@ import java.util.concurrent.ScheduledExecutorService;
 @Plugin(
         id = "nordqueue",
         name = "NordQueue",
-        version = "2.0.6",
+        version = "2.0.7",
         description = "Lightweight queue and backend failover for Nord Fjell",
         authors = {"Nord Fjell"}
 )
@@ -115,9 +115,8 @@ public final class NordQueuePlugin {
         if (event.getResult().isAllowed() && protocol >= 0 && (protocol < config.minimumClientProtocol
                 || protocol > config.maximumClientProtocol)) {
             event.setResult(PreLoginEvent.PreLoginComponentResult.denied(
-                    Component.text("Failed to connect to the server.")
-                            .append(Component.newline())
-                            .append(Component.text("Supported Minecraft versions: " + config.supportedClientVersions))));
+                    miniMessage.deserialize(config.incompatibleClientMessage,
+                            Placeholder.unparsed("versions", config.supportedClientVersions))));
         }
     }
 
@@ -591,6 +590,7 @@ public final class NordQueuePlugin {
             putDefault(properties, "minimum-client-protocol", Integer.toString(defaults.minimumClientProtocol));
             putDefault(properties, "maximum-client-protocol", Integer.toString(defaults.maximumClientProtocol));
             putDefault(properties, "supported-client-versions", defaults.supportedClientVersions);
+            putDefault(properties, "incompatible-client-message", defaults.incompatibleClientMessage);
             try (OutputStream output = Files.newOutputStream(config)) {
                 properties.store(output, "NordQueue configuration. MiniMessage formatting is supported.");
             }
@@ -788,7 +788,8 @@ public final class NordQueuePlugin {
             String nordBansDatabasePath,
             int minimumClientProtocol,
             int maximumClientProtocol,
-            String supportedClientVersions
+            String supportedClientVersions,
+            String incompatibleClientMessage
     ) {
         private Settings {
             if (minimumClientProtocol < 0 || maximumClientProtocol < minimumClientProtocol) {
@@ -797,6 +798,9 @@ public final class NordQueuePlugin {
             if ((minimumClientProtocol != 0 || maximumClientProtocol != Integer.MAX_VALUE)
                     && supportedClientVersions.isBlank()) {
                 throw new IllegalArgumentException("supported-client-versions is required for a custom protocol range");
+            }
+            if (incompatibleClientMessage.isBlank()) {
+                throw new IllegalArgumentException("incompatible-client-message must not be empty");
             }
         }
 
@@ -816,7 +820,7 @@ public final class NordQueuePlugin {
                     "<gray><reason> • <remaining> remaining</gray>",
                     "<red>You are temporarily banned.</red><newline><gray>Reason: <white><reason></white></gray><newline><gray>Remaining: <white><remaining></white></gray>",
                     "<green>Your temporary ban has expired. You joined the end of the queue.</green>",
-                    "", 0, Integer.MAX_VALUE, ""
+                    "", 0, Integer.MAX_VALUE, "", "Incompatible client! Please use <versions>."
             );
         }
 
@@ -849,7 +853,8 @@ public final class NordQueuePlugin {
                     p.getProperty("nordbans-database-path", d.nordBansDatabasePath),
                     Integer.parseInt(p.getProperty("minimum-client-protocol", Integer.toString(d.minimumClientProtocol)).trim()),
                     Integer.parseInt(p.getProperty("maximum-client-protocol", Integer.toString(d.maximumClientProtocol)).trim()),
-                    p.getProperty("supported-client-versions", d.supportedClientVersions).trim()
+                    p.getProperty("supported-client-versions", d.supportedClientVersions).trim(),
+                    p.getProperty("incompatible-client-message", d.incompatibleClientMessage).trim()
             );
         }
 
