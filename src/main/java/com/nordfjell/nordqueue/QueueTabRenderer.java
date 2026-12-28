@@ -13,7 +13,7 @@ import java.util.*;
 final class QueueTabRenderer {
     private static final class View {
         final Player player;
-        final Map<UUID, TabListEntry> owned = new HashMap<>();
+        TabListEntry owned;
         Component header, footer;
         int position = -1, size = -1;
         QueueTabSettings settings;
@@ -44,23 +44,16 @@ final class QueueTabRenderer {
         Player player = view.player;
         TabList tab = player.getTabList();
         UUID id = player.getUniqueId();
-        var iterator = view.owned.entrySet().iterator();
-        while (iterator.hasNext()) {
-            var old = iterator.next();
-            if (!old.getKey().equals(id)) {
-                removeOwned(tab, old.getKey(), old.getValue()); iterator.remove();
-            }
-        }
         TabListEntry current = tab.getEntry(id).orElse(null);
-        TabListEntry own = view.owned.get(id);
+        TabListEntry own = view.owned;
         if (current != null && current != own) {
-            view.owned.remove(id);
+            view.owned = null;
             showStandardEntry(current, player); // PicoLimbo supplies the profile entry but may keep it unlisted.
         } else if (current == null) {
             int latency = latency(player);
             current = TabListEntry.builder().tabList(tab).profile(player.getGameProfile())
                 .latency(latency).gameMode(0).listed(true).listOrder(0).build();
-            tab.addEntry(current); view.owned.put(id, current);
+            tab.addEntry(current); view.owned = current;
         } else {
             showStandardEntry(current, player);
         }
@@ -97,7 +90,7 @@ final class QueueTabRenderer {
         if (view == null || view.player != player) return;
         views.remove(player.getUniqueId());
         if (!player.isActive()) return;
-        for (var entry : view.owned.entrySet()) removeOwned(player.getTabList(), entry.getKey(), entry.getValue());
+        if (view.owned != null) removeOwned(player.getTabList(), player.getUniqueId(), view.owned);
         player.clearPlayerListHeaderAndFooter();
     }
     void forget(Player player) {
@@ -117,6 +110,6 @@ final class QueueTabRenderer {
         outsideQueue.clear();
     }
     int viewerCount() { return views.size(); }
-    int ownedCount() { return views.values().stream().mapToInt(view -> view.owned.size()).sum(); }
+    int ownedCount() { return views.values().stream().mapToInt(view -> view.owned == null ? 0 : 1).sum(); }
 }
 

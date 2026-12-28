@@ -29,7 +29,7 @@ Give staff `nordqueue.admin` on Velocity for all commands below and the two abov
 
 - Edit `notice.properties` for reminders and `tab.properties` for the player list. Velocity supplies the server-list version label.
 - To reject incompatible clients during login, set `minimum-client-protocol`, `maximum-client-protocol`, and the displayed `supported-client-versions` in `config.properties`. The default range adds no login restrictions.
-- Edit `incompatible-client-message` to change the text displayed in the Minecraft disconnect screen. It supports MiniMessage and the `<versions>` placeholder. The proxy console command `nordqueue reload` applies changes.
+- Edit `incompatible-client-message` for disconnects handled by NordQueue during PreLogin. Velocity can reject clients earlier, including clients below 1.13 with modern forwarding. Those messages are controlled by Velocity. It supports MiniMessage and the `<versions>` placeholder. The proxy console command `nordqueue reload` applies changes.
 - In `actionbar.properties`, number messages from `message.1` to `message.20` without gaps. Try `message.1=Position <position> of <size>`. Set `interval-seconds` to change how often messages rotate.
 - If you use NordBans, point `nordbans-database-path` to its readable `bans.db`. Relative paths start in `plugins/nordqueue`. An unreadable configured database can block entry. Check `/nordqueue health` if players cannot join.
 

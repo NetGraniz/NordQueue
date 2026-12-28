@@ -25,6 +25,7 @@ import com.velocitypowered.api.scheduler.ScheduledTask;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.title.Title;
 import org.slf4j.Logger;
@@ -54,7 +55,7 @@ import java.util.concurrent.ScheduledExecutorService;
 @Plugin(
         id = "nordqueue",
         name = "NordQueue",
-        version = "2.0.7",
+        version = "2.0.8",
         description = "Lightweight queue and backend failover for Nord Fjell",
         authors = {"Nord Fjell"}
 )
@@ -344,38 +345,35 @@ public final class NordQueuePlugin {
         }
     }
 
+    private final QueueRenderCache<Title> titles = new QueueRenderCache<>();
+
     private void updateTitles() {
         Settings config = settings;
-        releaseExpiredBans();
-        for (Player player : proxy.getAllPlayers()) {
-            if (!isCurrent(player) || !isOnServer(player, config.queueServer)) continue;
-            activeBan(player).ifPresent(ban -> showBanTitle(player, ban));
-        }
+        refreshBans();
         QueueSnapshot snapshot = snapshot();
-        for (UUID uuid : snapshot.orderedIds()) {
-            proxy.getPlayer(uuid).ifPresent(player -> {
-                int position = snapshot.position(uuid);
-                if (position <= 0 || !isCurrent(player) || !isQueued(uuid) || !isOnServer(player, config.queueServer)) return;
-                boolean first = position == 1;
-                boolean priority = snapshot.isPriority(uuid);
-                String titleTemplate = first
-                        ? priority ? config.priorityFirstTitle : config.firstTitle
-                        : priority ? config.priorityPositionTitle : config.positionTitle;
-                String subtitleTemplate = priority ? config.prioritySubtitle
-                        : first ? config.firstSubtitle : config.positionSubtitle;
-                Component title = miniMessage.deserialize(titleTemplate,
-                        Placeholder.unparsed("position", Integer.toString(position)),
-                        Placeholder.unparsed("size", Integer.toString(snapshot.size())),
-                        Placeholder.unparsed("regular_size", Integer.toString(snapshot.regularSize())),
-                        Placeholder.unparsed("priority_size", Integer.toString(snapshot.prioritySize())));
-                Component subtitle = miniMessage.deserialize(subtitleTemplate,
-                        Placeholder.unparsed("position", Integer.toString(position)),
-                        Placeholder.unparsed("size", Integer.toString(snapshot.size())),
-                        Placeholder.unparsed("regular_size", Integer.toString(snapshot.regularSize())),
-                        Placeholder.unparsed("priority_size", Integer.toString(snapshot.prioritySize())));
-                showCenteredText(player, title, subtitle, config);
-            });
+        var frame = titles.frame(snapshot, config, 0, 0);
+        for (UUID id : snapshot.orderedIds()) {
+            Player player = proxy.getPlayer(id).orElse(null);
+            if (player == null || !isCurrent(player) || !isQueued(id) || !isOnServer(player, config.queueServer)) continue;
+            player.showTitle(frame.computeIfAbsent(id, key -> queueTitle(snapshot, key, config)));
         }
+    }
+
+    private Title queueTitle(QueueSnapshot snapshot, UUID id, Settings config) {
+        int position = snapshot.position(id);
+        boolean first = position == 1;
+        boolean priority = snapshot.isPriority(id);
+        String title = priority
+                ? (first ? config.priorityFirstTitle : config.priorityPositionTitle)
+                : (first ? config.firstTitle : config.positionTitle);
+        String subtitle = priority ? config.prioritySubtitle
+                : first ? config.firstSubtitle : config.positionSubtitle;
+        var tags = TagResolver.resolver(
+                Placeholder.unparsed("position", Integer.toString(position)),
+                Placeholder.unparsed("size", Integer.toString(snapshot.size())),
+                Placeholder.unparsed("regular_size", Integer.toString(snapshot.regularSize())),
+                Placeholder.unparsed("priority_size", Integer.toString(snapshot.prioritySize())));
+        return centeredText(miniMessage.deserialize(title, tags), miniMessage.deserialize(subtitle, tags), config);
     }
 
     private void tryTransfer(long generation) {
@@ -462,7 +460,7 @@ public final class NordQueuePlugin {
 
     private boolean banAdmissionReady(){BanDatabaseReader reader=banReader;return reader==null||reader.ready();}
 
-    private void releaseExpiredBans() {
+    private void refreshBans() {
         BanDatabaseReader reader=banReader;String problem=reader==null ? "" : reader.problem();
         if(!problem.equals(reportedBanProblem)) {
             if(problem.isEmpty())logger.info("NordBans database reader recovered; main admission is available.");
@@ -473,7 +471,7 @@ public final class NordQueuePlugin {
             if(!isCurrent(player))continue;
             Optional<SuspendedBan> active=activeBan(player);
             if(active.isPresent()){
-                remove(player);showBanNotice(player,active.get());
+                showBanNotice(player, active.get());
                 if(isOnServer(player,settings.mainServer))proxy.getServer(settings.queueServer).ifPresent(queue->player.createConnectionRequest(queue).fireAndForget());
                 continue;
             }
@@ -506,18 +504,18 @@ public final class NordQueuePlugin {
         Component subtitle = miniMessage.deserialize(settings.banSubtitle,
                 Placeholder.unparsed("reason", ban.reason()),
                 Placeholder.unparsed("remaining", remaining));
-        showCenteredText(player, title, subtitle, settings);
+        player.showTitle(centeredText(title, subtitle, settings));
     }
 
-    private static void showCenteredText(Player player, Component title, Component subtitle, Settings settings) {
+    private static Title centeredText(Component title, Component subtitle, Settings settings) {
         Component displayedTitle = title;
         Component displayedSubtitle = subtitle;
         if (settings.centerTextSize == CenterTextSize.SMALL) {
             displayedTitle = Component.empty();
             displayedSubtitle = title.append(Component.space()).append(subtitle);
         }
-        player.showTitle(Title.title(displayedTitle, displayedSubtitle, Title.Times.times(
-                Duration.ZERO, Duration.ofMillis(settings.titleStayMillis), Duration.ZERO)));
+        return Title.title(displayedTitle, displayedSubtitle, Title.Times.times(
+                Duration.ZERO, Duration.ofMillis(settings.titleStayMillis), Duration.ZERO));
     }
 
     private Component banMessage(SuspendedBan ban) {
