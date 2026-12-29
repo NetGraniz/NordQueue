@@ -55,7 +55,7 @@ import java.util.concurrent.ScheduledExecutorService;
 @Plugin(
         id = "nordqueue",
         name = "NordQueue",
-        version = "2.0.9",
+        version = "2.0.10",
         description = "Lightweight queue and backend failover for Nord Fjell",
         authors = {"Nord Fjell"})
 public final class NordQueuePlugin {
