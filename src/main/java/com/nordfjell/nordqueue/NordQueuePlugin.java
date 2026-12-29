@@ -57,8 +57,7 @@ import java.util.concurrent.ScheduledExecutorService;
         name = "NordQueue",
         version = "2.0.9",
         description = "Lightweight queue and backend failover for Nord Fjell",
-        authors = {"Nord Fjell"}
-)
+        authors = {"Nord Fjell"})
 public final class NordQueuePlugin {
     private final ProxyServer proxy;
     private final Logger logger;
@@ -67,7 +66,8 @@ public final class NordQueuePlugin {
     private final PlainTextComponentSerializer plainText = PlainTextComponentSerializer.plainText();
     private final QueueState<Player> queueState = new QueueState<>();
     private final Object taskLock = new Object();
-    private final ConcurrentHashMap<QueueState.Attempt<Player>, ScheduledTask> attemptTimeouts = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<QueueState.Attempt<Player>, ScheduledTask> attemptTimeouts =
+            new ConcurrentHashMap<>();
     private final Object priorityUpdateLock = new Object();
     private final PriorityPlayerStore priorityStore;
     private volatile PriorityPlayerStore.Snapshot priorityPlayers =
@@ -100,10 +100,17 @@ public final class NordQueuePlugin {
     public void onProxyInitialize(ProxyInitializeEvent event) {
         reloadSettings();
         configureBanReader();
-        notices=new QueueNoticeFeature(this,proxy,logger,dataDirectory.resolve("notice.properties"));
-        queueTab=new QueueTabFeature(this,proxy,logger,dataDirectory.resolve("tab.properties"));
-        actionBar=new QueueActionBarFeature(this,proxy,logger,dataDirectory.resolve("actionbar.properties"));
-        notices.start();queueTab.start();actionBar.start();
+        notices =
+                new QueueNoticeFeature(
+                        this, proxy, logger, dataDirectory.resolve("notice.properties"));
+        queueTab =
+                new QueueTabFeature(this, proxy, logger, dataDirectory.resolve("tab.properties"));
+        actionBar =
+                new QueueActionBarFeature(
+                        this, proxy, logger, dataDirectory.resolve("actionbar.properties"));
+        notices.start();
+        queueTab.start();
+        actionBar.start();
         registerCommands();
         startTasks();
         logger.info("NordQueue enabled: {} -> {}", settings.queueServer, settings.mainServer);
@@ -113,11 +120,16 @@ public final class NordQueuePlugin {
     public void onPreLogin(PreLoginEvent event) {
         Settings config = settings;
         int protocol = event.getConnection().getProtocolVersion().getProtocol();
-        if (event.getResult().isAllowed() && protocol >= 0 && (protocol < config.minimumClientProtocol
-                || protocol > config.maximumClientProtocol)) {
-            event.setResult(PreLoginEvent.PreLoginComponentResult.denied(
-                    miniMessage.deserialize(config.incompatibleClientMessage,
-                            Placeholder.unparsed("versions", config.supportedClientVersions))));
+        if (event.getResult().isAllowed()
+                && protocol >= 0
+                && (protocol < config.minimumClientProtocol
+                        || protocol > config.maximumClientProtocol)) {
+            event.setResult(
+                    PreLoginEvent.PreLoginComponentResult.denied(
+                            miniMessage.deserialize(
+                                    config.incompatibleClientMessage,
+                                    Placeholder.unparsed(
+                                            "versions", config.supportedClientVersions))));
         }
     }
 
@@ -129,12 +141,13 @@ public final class NordQueuePlugin {
 
     @Subscribe
     public void onDisconnect(DisconnectEvent event) {
-        if(notices!=null)notices.disconnected(event.getPlayer());
-        if(queueTab!=null)queueTab.disconnected(event.getPlayer());
+        if (notices != null) notices.disconnected(event.getPlayer());
+        if (queueTab != null) queueTab.disconnected(event.getPlayer());
         synchronized (queueState) {
             QueueState.Attempt<Player> attempt = queueState.pending();
             if (queueState.end(event.getPlayer().getUniqueId(), event.getPlayer())
-                    && attempt != null && attempt.session.owner == event.getPlayer()) cancelTimeout(attempt);
+                    && attempt != null
+                    && attempt.session.owner == event.getPlayer()) cancelTimeout(attempt);
         }
     }
 
@@ -148,36 +161,48 @@ public final class NordQueuePlugin {
             queueState.close();
             attemptTimeouts.values().forEach(ScheduledTask::cancel);
             attemptTimeouts.clear();
-            if(notices!=null)notices.stop();
-            if(queueTab!=null)queueTab.stop();
-            if(actionBar!=null)actionBar.stop();
-            BanDatabaseReader reader=banReader;if(reader!=null)reader.close();
-            if(banReaderWorker!=null)banReaderWorker.shutdownNow();
+            if (notices != null) notices.stop();
+            if (queueTab != null) queueTab.stop();
+            if (actionBar != null) actionBar.stop();
+            BanDatabaseReader reader = banReader;
+            if (reader != null) reader.close();
+            if (banReaderWorker != null) banReaderWorker.shutdownNow();
         }
     }
 
     @Subscribe
     public void onKickedFromServer(KickedFromServerEvent event) {
-        if (!event.getServer().getServerInfo().getName().equalsIgnoreCase(settings.mainServer)) return;
+        if (!event.getServer().getServerInfo().getName().equalsIgnoreCase(settings.mainServer))
+            return;
         if (!isCurrent(event.getPlayer())) return;
         String reason = event.getServerKickReason().map(plainText::serialize).orElse("");
         if (AuthenticationDisconnects.terminal(reason)) {
             remove(event.getPlayer());
-            Component message = event.getServerKickReason().orElseGet(() ->
-                    component("<red>Authentication timed out. Reconnect and use /login before chatting.</red>"));
+            Component message =
+                    event.getServerKickReason()
+                            .orElseGet(
+                                    () ->
+                                            component(
+                                                    "<red>Authentication timed out. Reconnect and use /login before chatting.</red>"));
             event.setResult(KickedFromServerEvent.DisconnectPlayer.create(message));
             return;
         }
         // Ordinary backend failures return existing players to limbo. A failed transfer
         // from limbo stays there and the connection future applies the retry backoff.
-        proxy.getServer(settings.queueServer).ifPresent(queue -> {
-            Component message = event.getServerKickReason().orElse(Component.text("Main server is unavailable."));
-            if (isOnServer(event.getPlayer(), settings.queueServer)) {
-                event.setResult(KickedFromServerEvent.Notify.create(message));
-            } else {
-                event.setResult(KickedFromServerEvent.RedirectPlayer.create(queue, message));
-            }
-        });
+        proxy.getServer(settings.queueServer)
+                .ifPresent(
+                        queue -> {
+                            Component message =
+                                    event.getServerKickReason()
+                                            .orElse(Component.text("Main server is unavailable."));
+                            if (isOnServer(event.getPlayer(), settings.queueServer)) {
+                                event.setResult(KickedFromServerEvent.Notify.create(message));
+                            } else {
+                                event.setResult(
+                                        KickedFromServerEvent.RedirectPlayer.create(
+                                                queue, message));
+                            }
+                        });
     }
 
     @Subscribe
@@ -185,10 +210,12 @@ public final class NordQueuePlugin {
         Player player = event.getPlayer();
         if (!isCurrent(player)) return;
         String current = currentServerName(player).orElse("");
-        if(notices!=null)notices.connected(player);
-        if(queueTab!=null)queueTab.connected(player,current.equalsIgnoreCase(settings.queueServer));
+        if (notices != null) notices.connected(player);
+        if (queueTab != null)
+            queueTab.connected(player, current.equalsIgnoreCase(settings.queueServer));
         if (current.equalsIgnoreCase(settings.queueServer)) {
-            activeBan(player).ifPresentOrElse(ban -> showBanNotice(player, ban), () -> enqueue(player));
+            activeBan(player)
+                    .ifPresentOrElse(ban -> showBanNotice(player, ban), () -> enqueue(player));
         } else if (current.equalsIgnoreCase(settings.mainServer)) {
             arrivedAtMain(player);
         }
@@ -198,15 +225,22 @@ public final class NordQueuePlugin {
         Optional<SuspendedBan> ban = activeBan(player);
         if (ban.isPresent() || !banAdmissionReady()) {
             remove(player);
-            proxy.getServer(settings.queueServer).ifPresentOrElse(
-                queue -> player.createConnectionRequest(queue).fireAndForget(),
-                () -> player.disconnect(ban.map(this::banMessage).orElse(Component.text("Ban checks are temporarily unavailable."))));
+            proxy.getServer(settings.queueServer)
+                    .ifPresentOrElse(
+                            queue -> player.createConnectionRequest(queue).fireAndForget(),
+                            () ->
+                                    player.disconnect(
+                                            ban.map(this::banMessage)
+                                                    .orElse(
+                                                            Component.text(
+                                                                    "Ban checks are temporarily unavailable."))));
             return;
         }
         QueueState.Attempt<Player> completed = queueState.arrived(session(player));
         if (completed != null) {
             cancelTimeout(completed);
-            if (queueState.priority(completed) && queueState.markAdmissionCounted(completed)) recordPrioritySkip();
+            if (queueState.priority(completed) && queueState.markAdmissionCounted(completed))
+                recordPrioritySkip();
         }
         player.clearTitle();
     }
@@ -214,14 +248,22 @@ public final class NordQueuePlugin {
     @Subscribe(priority = Short.MIN_VALUE)
     public void onServerPreConnect(ServerPreConnectEvent event) {
         Optional<RegisteredServer> destination = event.getResult().getServer();
-        if (destination.isEmpty() || !destination.get().getServerInfo().getName().equalsIgnoreCase(settings.mainServer)) return;
+        if (destination.isEmpty()
+                || !destination
+                        .get()
+                        .getServerInfo()
+                        .getName()
+                        .equalsIgnoreCase(settings.mainServer)) return;
         if (!isCurrent(event.getPlayer())) {
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
             return;
         }
         if (!banAdmissionReady()) {
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
-            event.getPlayer().sendActionBar(Component.text("Ban checks are temporarily synchronizing. Please wait."));
+            event.getPlayer()
+                    .sendActionBar(
+                            Component.text(
+                                    "Ban checks are temporarily synchronizing. Please wait."));
             return;
         }
         Optional<SuspendedBan> ban = activeBan(event.getPlayer());
@@ -239,28 +281,32 @@ public final class NordQueuePlugin {
 
     @Subscribe
     public void onProxyPing(ProxyPingEvent event) {
-        int inGame = proxy.getServer(settings.mainServer)
-                .map(server -> server.getPlayersConnected().size()).orElse(0);
+        int inGame =
+                proxy.getServer(settings.mainServer)
+                        .map(server -> server.getPlayersConnected().size())
+                        .orElse(0);
         QueueSnapshot snapshot = snapshot();
         int regular = snapshot.regularSize();
         int priority = snapshot.prioritySize();
         int total = inGame + regular + priority;
-        List<ServerPing.SamplePlayer> sample = List.of(
-                sample("§6In-game: §f" + inGame, "nordfjell-ingame"),
-                sample("§6Queue: §f" + regular, "nordfjell-queue"),
-                sample("§6Priority queue: §f" + priority, "nordfjell-priority"),
-                sample("§7... total " + total + " ...", "nordfjell-total")
-        );
-        event.setPing(event.getPing().asBuilder()
-                .onlinePlayers(total)
-                .maximumPlayers(1)
-                .samplePlayers(sample)
-                .build());
+        List<ServerPing.SamplePlayer> sample =
+                List.of(
+                        sample("§6In-game: §f" + inGame, "nordfjell-ingame"),
+                        sample("§6Queue: §f" + regular, "nordfjell-queue"),
+                        sample("§6Priority queue: §f" + priority, "nordfjell-priority"),
+                        sample("§7... total " + total + " ...", "nordfjell-total"));
+        event.setPing(
+                event.getPing()
+                        .asBuilder()
+                        .onlinePlayers(total)
+                        .maximumPlayers(1)
+                        .samplePlayers(sample)
+                        .build());
     }
 
     private static ServerPing.SamplePlayer sample(String text, String id) {
-        return new ServerPing.SamplePlayer(text,
-                UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)));
+        return new ServerPing.SamplePlayer(
+                text, UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)));
     }
 
     public boolean isQueued(UUID uuid) {
@@ -283,7 +329,9 @@ public final class NordQueuePlugin {
         return queueState.regularSize();
     }
 
-    public QueueSnapshot snapshot() { return queueState.snapshot(); }
+    public QueueSnapshot snapshot() {
+        return queueState.snapshot();
+    }
 
     public String queueServerName() {
         return settings.queueServer;
@@ -292,7 +340,8 @@ public final class NordQueuePlugin {
     int skippedLastHour() {
         long cutoff = nowMillis() - TimeUnit.HOURS.toMillis(1);
         synchronized (admissionHistoryLock) {
-            while (!admissionHistory.isEmpty() && admissionHistory.peekFirst() < cutoff) admissionHistory.removeFirst();
+            while (!admissionHistory.isEmpty() && admissionHistory.peekFirst() < cutoff)
+                admissionHistory.removeFirst();
             return admissionHistory.size();
         }
     }
@@ -319,12 +368,21 @@ public final class NordQueuePlugin {
                 || priorities.names().contains(player.getUsername().toLowerCase(Locale.ROOT));
     }
 
-    private void remove(Player player) { queueState.removeQueued(session(player)); }
+    private void remove(Player player) {
+        queueState.removeQueued(session(player));
+    }
+
     private QueueState.Session<Player> session(Player player) {
         return queueState.find(player.getUniqueId(), player);
     }
-    private boolean isCurrent(Player player) { return player.isActive() && session(player) != null; }
-    private static long nowMillis() { return TimeUnit.NANOSECONDS.toMillis(System.nanoTime()); }
+
+    private boolean isCurrent(Player player) {
+        return player.isActive() && session(player) != null;
+    }
+
+    private static long nowMillis() {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
+    }
 
     private void startTasks() {
         synchronized (taskLock) {
@@ -332,16 +390,23 @@ public final class NordQueuePlugin {
             long generation = taskGeneration.incrementAndGet();
             if (displayTask != null) displayTask.cancel();
             if (transferTask != null) transferTask.cancel();
-            displayTask = proxy.getScheduler().buildTask(this, () -> {
-                        if (!stopping && generation == taskGeneration.get()) updateTitles();
-                    })
-                    .delay(500, TimeUnit.MILLISECONDS)
-                    .repeat(settings.displayIntervalMillis, TimeUnit.MILLISECONDS)
-                    .schedule();
-            transferTask = proxy.getScheduler().buildTask(this, () -> tryTransfer(generation))
-                    .delay(1, TimeUnit.SECONDS)
-                    .repeat(settings.transferIntervalSeconds, TimeUnit.SECONDS)
-                    .schedule();
+            displayTask =
+                    proxy.getScheduler()
+                            .buildTask(
+                                    this,
+                                    () -> {
+                                        if (!stopping && generation == taskGeneration.get())
+                                            updateTitles();
+                                    })
+                            .delay(500, TimeUnit.MILLISECONDS)
+                            .repeat(settings.displayIntervalMillis, TimeUnit.MILLISECONDS)
+                            .schedule();
+            transferTask =
+                    proxy.getScheduler()
+                            .buildTask(this, () -> tryTransfer(generation))
+                            .delay(1, TimeUnit.SECONDS)
+                            .repeat(settings.transferIntervalSeconds, TimeUnit.SECONDS)
+                            .schedule();
         }
     }
 
@@ -354,7 +419,10 @@ public final class NordQueuePlugin {
         var frame = titles.frame(snapshot, config, 0, 0);
         for (UUID id : snapshot.orderedIds()) {
             Player player = proxy.getPlayer(id).orElse(null);
-            if (player == null || !isCurrent(player) || !isQueued(id) || !isOnServer(player, config.queueServer)) continue;
+            if (player == null
+                    || !isCurrent(player)
+                    || !isQueued(id)
+                    || !isOnServer(player, config.queueServer)) continue;
             player.showTitle(frame.computeIfAbsent(id, key -> queueTitle(snapshot, key, config)));
         }
     }
@@ -363,17 +431,26 @@ public final class NordQueuePlugin {
         int position = snapshot.position(id);
         boolean first = position == 1;
         boolean priority = snapshot.isPriority(id);
-        String title = priority
-                ? (first ? config.priorityFirstTitle : config.priorityPositionTitle)
-                : (first ? config.firstTitle : config.positionTitle);
-        String subtitle = priority ? config.prioritySubtitle
-                : first ? config.firstSubtitle : config.positionSubtitle;
-        var tags = TagResolver.resolver(
-                Placeholder.unparsed("position", Integer.toString(position)),
-                Placeholder.unparsed("size", Integer.toString(snapshot.size())),
-                Placeholder.unparsed("regular_size", Integer.toString(snapshot.regularSize())),
-                Placeholder.unparsed("priority_size", Integer.toString(snapshot.prioritySize())));
-        return centeredText(miniMessage.deserialize(title, tags), miniMessage.deserialize(subtitle, tags), config);
+        String title =
+                priority
+                        ? (first ? config.priorityFirstTitle : config.priorityPositionTitle)
+                        : (first ? config.firstTitle : config.positionTitle);
+        String subtitle =
+                priority
+                        ? config.prioritySubtitle
+                        : first ? config.firstSubtitle : config.positionSubtitle;
+        var tags =
+                TagResolver.resolver(
+                        Placeholder.unparsed("position", Integer.toString(position)),
+                        Placeholder.unparsed("size", Integer.toString(snapshot.size())),
+                        Placeholder.unparsed(
+                                "regular_size", Integer.toString(snapshot.regularSize())),
+                        Placeholder.unparsed(
+                                "priority_size", Integer.toString(snapshot.prioritySize())));
+        return centeredText(
+                miniMessage.deserialize(title, tags),
+                miniMessage.deserialize(subtitle, tags),
+                config);
     }
 
     private void tryTransfer(long generation) {
@@ -389,7 +466,8 @@ public final class NordQueuePlugin {
         }
     }
 
-    private record Transfer(QueueState.Attempt<Player> attempt, RegisteredServer main, Settings config) {}
+    private record Transfer(
+            QueueState.Attempt<Player> attempt, RegisteredServer main, Settings config) {}
 
     private Transfer reserveTransfer(long generation) {
         synchronized (taskLock) {
@@ -398,10 +476,17 @@ public final class NordQueuePlugin {
             RegisteredServer main = proxy.getServer(config.mainServer).orElse(null);
             if (main == null) return null;
             queueState.prune(Player::isActive);
-            var attempt = queueState.select(() -> main.getPlayersConnected().size(), config.mainCapacity,
-                    nowMillis(), TimeUnit.SECONDS.toMillis(config.minimumWaitSeconds),
-                    TimeUnit.SECONDS.toMillis(config.transferIntervalSeconds), config.mainServer,
-                    player -> isOnServer(player, config.queueServer) && activeBan(player).isEmpty());
+            var attempt =
+                    queueState.select(
+                            () -> main.getPlayersConnected().size(),
+                            config.mainCapacity,
+                            nowMillis(),
+                            TimeUnit.SECONDS.toMillis(config.minimumWaitSeconds),
+                            TimeUnit.SECONDS.toMillis(config.transferIntervalSeconds),
+                            config.mainServer,
+                            player ->
+                                    isOnServer(player, config.queueServer)
+                                            && activeBan(player).isEmpty());
             return attempt == null ? null : new Transfer(attempt, main, config);
         }
     }
@@ -411,14 +496,22 @@ public final class NordQueuePlugin {
         Player player = attempt.session.owner;
         Settings config = transfer.config();
         try {
-            ScheduledTask timeout = proxy.getScheduler().buildTask(this, () -> expireTransfer(attempt))
-                    .delay(config.connectionAttemptTimeoutSeconds, TimeUnit.SECONDS).schedule();
+            ScheduledTask timeout =
+                    proxy.getScheduler()
+                            .buildTask(this, () -> expireTransfer(attempt))
+                            .delay(config.connectionAttemptTimeoutSeconds, TimeUnit.SECONDS)
+                            .schedule();
             attemptTimeouts.put(attempt, timeout);
             player.sendActionBar(component(config.connectingMessage));
-            player.createConnectionRequest(transfer.main()).connect().whenComplete(
-                    (result, error) -> finishTransfer(transfer, result, error));
+            player.createConnectionRequest(transfer.main())
+                    .connect()
+                    .whenComplete((result, error) -> finishTransfer(transfer, result, error));
         } catch (RuntimeException exception) {
-            queueState.finish(attempt, false, nowMillis(), TimeUnit.SECONDS.toMillis(config.failedRetrySeconds));
+            queueState.finish(
+                    attempt,
+                    false,
+                    nowMillis(),
+                    TimeUnit.SECONDS.toMillis(config.failedRetrySeconds));
             cancelTimeout(attempt);
             logger.warn("Could not start a queued backend connection", exception);
         }
@@ -428,28 +521,39 @@ public final class NordQueuePlugin {
         Player player = attempt.session.owner;
         synchronized (taskLock) {
             if (queueState.expire(attempt)) {
-                logger.warn("Backend connection attempt timed out for {}; disconnecting the old session", player.getUsername());
-                player.disconnect(Component.text("Connection to the main server timed out. Please reconnect."));
+                logger.warn(
+                        "Backend connection attempt timed out for {}; disconnecting the old session",
+                        player.getUsername());
+                player.disconnect(
+                        Component.text(
+                                "Connection to the main server timed out. Please reconnect."));
             }
             cancelTimeout(attempt);
         }
     }
 
-    private void finishTransfer(Transfer transfer, ConnectionRequestBuilder.Result result, Throwable throwable) {
+    private void finishTransfer(
+            Transfer transfer, ConnectionRequestBuilder.Result result, Throwable throwable) {
         var attempt = transfer.attempt();
         Settings config = transfer.config();
-        if (throwable == null && result != null
+        if (throwable == null
+                && result != null
                 && result.getStatus() == ConnectionRequestBuilder.Status.CONNECTION_CANCELLED
-                && queueState.admissionConsumed(attempt) && queueState.relevant(attempt)) {
+                && queueState.admissionConsumed(attempt)
+                && queueState.relevant(attempt)) {
             // Another request for this same player may have consumed the admission.
             // Keep its reservation until arrival/disconnect/watchdog, not until this cancellation.
             return;
         }
         boolean successful = throwable == null && result != null && result.isSuccessful();
-        if (queueState.finish(attempt, successful,
-                nowMillis(), TimeUnit.SECONDS.toMillis(config.failedRetrySeconds))) {
+        if (queueState.finish(
+                attempt,
+                successful,
+                nowMillis(),
+                TimeUnit.SECONDS.toMillis(config.failedRetrySeconds))) {
             cancelTimeout(attempt);
-            if (successful && queueState.priority(attempt)
+            if (successful
+                    && queueState.priority(attempt)
                     && queueState.markAdmissionCounted(attempt)) recordPrioritySkip();
         }
     }
@@ -472,11 +576,14 @@ public final class NordQueuePlugin {
     }
 
     private Optional<SuspendedBan> activeBan(Player player) {
-        BanDatabaseReader reader=banReader;
+        BanDatabaseReader reader = banReader;
         return reader == null ? Optional.empty() : reader.active(player.getUsername());
     }
 
-    private boolean banAdmissionReady(){BanDatabaseReader reader=banReader;return reader==null||reader.ready();}
+    private boolean banAdmissionReady() {
+        BanDatabaseReader reader = banReader;
+        return reader == null || reader.ready();
+    }
 
     private void refreshBans() {
         reportBanHealth();
@@ -489,24 +596,29 @@ public final class NordQueuePlugin {
     }
 
     private void reportBanHealth() {
-        BanDatabaseReader reader=banReader;String problem=reader==null ? "" : reader.problem();
-        if(!problem.equals(reportedBanProblem)) {
-            if(problem.isEmpty())logger.info("NordBans database reader recovered; main admission is available.");
-            else logger.error("NordBans database unavailable ({}); main admission is closed.",problem);
-            reportedBanProblem=problem;
+        BanDatabaseReader reader = banReader;
+        String problem = reader == null ? "" : reader.problem();
+        if (!problem.equals(reportedBanProblem)) {
+            if (problem.isEmpty())
+                logger.info("NordBans database reader recovered; main admission is available.");
+            else
+                logger.error(
+                        "NordBans database unavailable ({}); main admission is closed.", problem);
+            reportedBanProblem = problem;
         }
     }
 
     private void enforceBan(Player player, SuspendedBan ban) {
         showBanNotice(player, ban);
         if (isOnServer(player, settings.mainServer))
-            proxy.getServer(settings.queueServer).ifPresent(queue -> player.createConnectionRequest(queue).fireAndForget());
+            proxy.getServer(settings.queueServer)
+                    .ifPresent(queue -> player.createConnectionRequest(queue).fireAndForget());
     }
 
     private void releaseBan(Player player) {
         // Use the exact active connection, not a name lookup that can target a replacement session.
-        synchronized(queueState) {
-            if(!isCurrent(player) || activeBan(player).isPresent())return;
+        synchronized (queueState) {
+            if (!isCurrent(player) || activeBan(player).isPresent()) return;
             queueState.clearBanNotice(session(player));
             player.clearTitle();
             if (isOnServer(player, settings.queueServer)) {
@@ -525,12 +637,16 @@ public final class NordQueuePlugin {
 
     private void showBanTitle(Player player, SuspendedBan ban) {
         String remaining = formatRemaining(ban.remainingMillis(System.currentTimeMillis()));
-        Component title = miniMessage.deserialize(settings.banTitle,
-                Placeholder.unparsed("reason", ban.reason()),
-                Placeholder.unparsed("remaining", remaining));
-        Component subtitle = miniMessage.deserialize(settings.banSubtitle,
-                Placeholder.unparsed("reason", ban.reason()),
-                Placeholder.unparsed("remaining", remaining));
+        Component title =
+                miniMessage.deserialize(
+                        settings.banTitle,
+                        Placeholder.unparsed("reason", ban.reason()),
+                        Placeholder.unparsed("remaining", remaining));
+        Component subtitle =
+                miniMessage.deserialize(
+                        settings.banSubtitle,
+                        Placeholder.unparsed("reason", ban.reason()),
+                        Placeholder.unparsed("remaining", remaining));
         player.showTitle(centeredText(title, subtitle, settings));
     }
 
@@ -541,14 +657,20 @@ public final class NordQueuePlugin {
             displayedTitle = Component.empty();
             displayedSubtitle = title.append(Component.space()).append(subtitle);
         }
-        return Title.title(displayedTitle, displayedSubtitle, Title.Times.times(
-                Duration.ZERO, Duration.ofMillis(settings.titleStayMillis), Duration.ZERO));
+        return Title.title(
+                displayedTitle,
+                displayedSubtitle,
+                Title.Times.times(
+                        Duration.ZERO, Duration.ofMillis(settings.titleStayMillis), Duration.ZERO));
     }
 
     private Component banMessage(SuspendedBan ban) {
-        return miniMessage.deserialize(settings.banMessage,
+        return miniMessage.deserialize(
+                settings.banMessage,
                 Placeholder.unparsed("reason", ban.reason()),
-                Placeholder.unparsed("remaining", formatRemaining(ban.remainingMillis(System.currentTimeMillis()))));
+                Placeholder.unparsed(
+                        "remaining",
+                        formatRemaining(ban.remainingMillis(System.currentTimeMillis()))));
     }
 
     private static String formatRemaining(long remainingMillis) {
@@ -565,15 +687,16 @@ public final class NordQueuePlugin {
     }
 
     private void registerCommands() {
-        CommandMeta meta = proxy.getCommandManager().metaBuilder("queue")
-                .aliases("qposition")
-                .plugin(this)
-                .build();
+        CommandMeta meta =
+                proxy.getCommandManager()
+                        .metaBuilder("queue")
+                        .aliases("qposition")
+                        .plugin(this)
+                        .build();
         proxy.getCommandManager().register(meta, new QueueCommand());
 
-        CommandMeta adminMeta = proxy.getCommandManager().metaBuilder("nordqueue")
-                .plugin(this)
-                .build();
+        CommandMeta adminMeta =
+                proxy.getCommandManager().metaBuilder("nordqueue").plugin(this).build();
         proxy.getCommandManager().register(adminMeta, new AdminCommand());
     }
 
@@ -591,11 +714,22 @@ public final class NordQueuePlugin {
             putDefault(properties, "queue-server", defaults.queueServer);
             putDefault(properties, "main-server", defaults.mainServer);
             putDefault(properties, "main-capacity", Integer.toString(defaults.mainCapacity));
-            putDefault(properties, "minimum-wait-seconds", Long.toString(defaults.minimumWaitSeconds));
-            putDefault(properties, "transfer-interval-seconds", Long.toString(defaults.transferIntervalSeconds));
-            putDefault(properties, "failed-retry-seconds", Long.toString(defaults.failedRetrySeconds));
-            putDefault(properties, "connection-attempt-timeout-seconds", Long.toString(defaults.connectionAttemptTimeoutSeconds));
-            putDefault(properties, "display-interval-millis", Long.toString(defaults.displayIntervalMillis));
+            putDefault(
+                    properties, "minimum-wait-seconds", Long.toString(defaults.minimumWaitSeconds));
+            putDefault(
+                    properties,
+                    "transfer-interval-seconds",
+                    Long.toString(defaults.transferIntervalSeconds));
+            putDefault(
+                    properties, "failed-retry-seconds", Long.toString(defaults.failedRetrySeconds));
+            putDefault(
+                    properties,
+                    "connection-attempt-timeout-seconds",
+                    Long.toString(defaults.connectionAttemptTimeoutSeconds));
+            putDefault(
+                    properties,
+                    "display-interval-millis",
+                    Long.toString(defaults.displayIntervalMillis));
             putDefault(properties, "title-stay-millis", Long.toString(defaults.titleStayMillis));
             putDefault(properties, "center-text-size", defaults.centerTextSize.configValue);
             putDefault(properties, "first-title", defaults.firstTitle);
@@ -612,21 +746,32 @@ public final class NordQueuePlugin {
             putDefault(properties, "ban-message", defaults.banMessage);
             putDefault(properties, "ban-expired-message", defaults.banExpiredMessage);
             putDefault(properties, "nordbans-database-path", defaults.nordBansDatabasePath);
-            putDefault(properties, "minimum-client-protocol", Integer.toString(defaults.minimumClientProtocol));
-            putDefault(properties, "maximum-client-protocol", Integer.toString(defaults.maximumClientProtocol));
+            putDefault(
+                    properties,
+                    "minimum-client-protocol",
+                    Integer.toString(defaults.minimumClientProtocol));
+            putDefault(
+                    properties,
+                    "maximum-client-protocol",
+                    Integer.toString(defaults.maximumClientProtocol));
             putDefault(properties, "supported-client-versions", defaults.supportedClientVersions);
-            putDefault(properties, "incompatible-client-message", defaults.incompatibleClientMessage);
+            putDefault(
+                    properties, "incompatible-client-message", defaults.incompatibleClientMessage);
             try (OutputStream output = Files.newOutputStream(config)) {
-                properties.store(output, "NordQueue configuration. MiniMessage formatting is supported.");
+                properties.store(
+                        output, "NordQueue configuration. MiniMessage formatting is supported.");
             }
             Settings loaded = Settings.from(properties);
-            if (loaded.mainServer.isEmpty() || loaded.queueServer.isEmpty()
+            if (loaded.mainServer.isEmpty()
+                    || loaded.queueServer.isEmpty()
                     || loaded.mainServer.equalsIgnoreCase(loaded.queueServer)) {
                 throw new IllegalArgumentException("Main and queue must name distinct servers");
             }
             if ((!loaded.mainServer.equalsIgnoreCase(settings.mainServer)
-                    || !loaded.queueServer.equalsIgnoreCase(settings.queueServer)) && !proxy.getAllPlayers().isEmpty()) {
-                throw new IllegalArgumentException("Changing server names with connected players requires a proxy restart");
+                            || !loaded.queueServer.equalsIgnoreCase(settings.queueServer))
+                    && !proxy.getAllPlayers().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Changing server names with connected players requires a proxy restart");
             }
             synchronized (priorityUpdateLock) {
                 PriorityPlayerStore.Snapshot priorities = priorityStore.load();
@@ -639,19 +784,45 @@ public final class NordQueuePlugin {
             }
             return true;
         } catch (IOException | RuntimeException exception) {
-            logger.error("Could not load NordQueue configuration; keeping previous settings", exception);
+            logger.error(
+                    "Could not load NordQueue configuration; keeping previous settings", exception);
             return false;
         }
     }
 
-    private void configureBanReader(){
-        String configured=settings.nordBansDatabasePath.trim();
-        BanDatabaseReader previous=banReader;
-        if(configured.isEmpty()){banReader=null;if(previous!=null)previous.close();return;}
-        Path path=Path.of(configured);if(!path.isAbsolute())path=dataDirectory.resolve(path).normalize();
-        BanDatabaseReader next=new BanDatabaseReader(path);next.refresh();banReader=next;if(previous!=null)previous.close();
-        if(banReaderWorker==null){banReaderWorker=Executors.newSingleThreadScheduledExecutor(task->{Thread thread=new Thread(task,"NordQueue-ban-reader");thread.setDaemon(true);return thread;});banReaderWorker.scheduleWithFixedDelay(()->{BanDatabaseReader active=banReader;if(active!=null)active.refresh();},250,250,TimeUnit.MILLISECONDS);}
+    private void configureBanReader() {
+        String configured = settings.nordBansDatabasePath.trim();
+        BanDatabaseReader previous = banReader;
+        if (configured.isEmpty()) {
+            banReader = null;
+            if (previous != null) previous.close();
+            return;
+        }
+        Path path = Path.of(configured);
+        if (!path.isAbsolute()) path = dataDirectory.resolve(path).normalize();
+        BanDatabaseReader next = new BanDatabaseReader(path);
+        next.refresh();
+        banReader = next;
+        if (previous != null) previous.close();
+        if (banReaderWorker == null) {
+            banReaderWorker =
+                    Executors.newSingleThreadScheduledExecutor(
+                            task -> {
+                                Thread thread = new Thread(task, "NordQueue-ban-reader");
+                                thread.setDaemon(true);
+                                return thread;
+                            });
+            banReaderWorker.scheduleWithFixedDelay(
+                    () -> {
+                        BanDatabaseReader active = banReader;
+                        if (active != null) active.refresh();
+                    },
+                    250,
+                    250,
+                    TimeUnit.MILLISECONDS);
+        }
     }
+
     private static void putDefault(Properties properties, String key, String value) {
         properties.putIfAbsent(key, value);
     }
@@ -675,9 +846,16 @@ public final class NordQueuePlugin {
                 return;
             }
             String queueName = isPriorityQueued(player.getUniqueId()) ? "priority queue" : "queue";
-            source.sendRichMessage("<gold>Position in " + queueName + ": <yellow>" + position
-                    + "</yellow></gold> <gray>(regular: " + regularQueueSize()
-                    + ", priority: " + priorityQueueSize() + ")</gray>");
+            source.sendRichMessage(
+                    "<gold>Position in "
+                            + queueName
+                            + ": <yellow>"
+                            + position
+                            + "</yellow></gold> <gray>(regular: "
+                            + regularQueueSize()
+                            + ", priority: "
+                            + priorityQueueSize()
+                            + ")</gray>");
         }
     }
 
@@ -702,19 +880,27 @@ public final class NordQueuePlugin {
                 managePriority(invocation.source(), arguments[1], arguments[2]);
                 return;
             }
-            invocation.source().sendRichMessage("<gold>NordQueue:</gold> <yellow>" + regularQueueSize()
-                    + "</yellow> regular, <yellow>" + priorityQueueSize()
-                    + "</yellow> priority. <gray>Use /nordqueue reload or "
-                    + "/nordqueue priority &lt;add|remove|status&gt; &lt;username|uuid&gt;</gray>");
+            invocation
+                    .source()
+                    .sendRichMessage(
+                            "<gold>NordQueue:</gold> <yellow>"
+                                    + regularQueueSize()
+                                    + "</yellow> regular, <yellow>"
+                                    + priorityQueueSize()
+                                    + "</yellow> priority. <gray>Use /nordqueue reload or "
+                                    + "/nordqueue priority &lt;add|remove|status&gt; &lt;username|uuid&gt;</gray>");
         }
 
         private String healthSummary() {
             BanDatabaseReader reader = banReader;
             String bans = reader == null ? "disabled" : reader.problem();
-            return (notices == null ? "notices=unavailable" : notices.health()) + "; "
-                    + (queueTab == null ? "tab=unavailable" : queueTab.health()) + "; "
+            return (notices == null ? "notices=unavailable" : notices.health())
+                    + "; "
+                    + (queueTab == null ? "tab=unavailable" : queueTab.health())
+                    + "; "
                     + (actionBar == null ? "actionbar=unavailable" : actionBar.health())
-                    + "; bans=" + (bans.isEmpty() ? "ready" : bans);
+                    + "; bans="
+                    + (bans.isEmpty() ? "ready" : bans);
         }
 
         private void queueReload(CommandSource source) {
@@ -723,18 +909,25 @@ public final class NordQueuePlugin {
                 return;
             }
             source.sendPlainMessage("NordQueue reload queued.");
-            proxy.getScheduler().buildTask(NordQueuePlugin.this, () -> {
-                try {
-                    boolean ok = reloadFeatures(source);
-                    source.sendPlainMessage(ok ? "NordQueue configuration reloaded."
-                            : "NordQueue reload rejected; previous settings retained.");
-                } catch (RuntimeException error) {
-                    logger.error("NordQueue reload failed", error);
-                    source.sendPlainMessage("NordQueue reload failed; previous settings retained.");
-                } finally {
-                    settingsReloadPending.set(false);
-                }
-            }).schedule();
+            proxy.getScheduler()
+                    .buildTask(
+                            NordQueuePlugin.this,
+                            () -> {
+                                try {
+                                    boolean ok = reloadFeatures(source);
+                                    source.sendPlainMessage(
+                                            ok
+                                                    ? "NordQueue configuration reloaded."
+                                                    : "NordQueue reload rejected; previous settings retained.");
+                                } catch (RuntimeException error) {
+                                    logger.error("NordQueue reload failed", error);
+                                    source.sendPlainMessage(
+                                            "NordQueue reload failed; previous settings retained.");
+                                } finally {
+                                    settingsReloadPending.set(false);
+                                }
+                            })
+                    .schedule();
         }
 
         private boolean reloadFeatures(CommandSource source) {
@@ -754,8 +947,13 @@ public final class NordQueuePlugin {
                 source.sendPlainMessage("Invalid identity: " + exception.getMessage() + ".");
                 return;
             }
-            proxy.getScheduler().buildTask(NordQueuePlugin.this,
-                    () -> updatePriority(source, action.toLowerCase(Locale.ROOT), normalized)).schedule();
+            proxy.getScheduler()
+                    .buildTask(
+                            NordQueuePlugin.this,
+                            () ->
+                                    updatePriority(
+                                            source, action.toLowerCase(Locale.ROOT), normalized))
+                    .schedule();
         }
     }
 
@@ -764,9 +962,10 @@ public final class NordQueuePlugin {
             synchronized (priorityUpdateLock) {
                 if (action.equals("status")) {
                     boolean priority = priorityPlayers.contains(identity);
-                    source.sendPlainMessage(priority
-                            ? identity + " has priority."
-                            : identity + " does not have priority.");
+                    source.sendPlainMessage(
+                            priority
+                                    ? identity + " has priority."
+                                    : identity + " does not have priority.");
                     return;
                 }
 
@@ -774,33 +973,41 @@ public final class NordQueuePlugin {
                 if (action.equals("add")) update = priorityStore.add(identity);
                 else if (action.equals("remove")) update = priorityStore.remove(identity);
                 else {
-                    source.sendRichMessage("<red>Unknown action.</red> <gray>Use add, remove, or status.</gray>");
+                    source.sendRichMessage(
+                            "<red>Unknown action.</red> <gray>Use add, remove, or status.</gray>");
                     return;
                 }
 
                 priorityPlayers = update.snapshot();
                 queueState.rebalance(this::isPriorityPlayer);
                 if (action.equals("add")) {
-                    source.sendPlainMessage(update.changed()
-                            ? "Priority added for " + identity + "."
-                            : identity + " already has priority.");
+                    source.sendPlainMessage(
+                            update.changed()
+                                    ? "Priority added for " + identity + "."
+                                    : identity + " already has priority.");
                 } else {
-                    source.sendPlainMessage(update.changed()
-                            ? "Priority removed for " + identity + "."
-                            : identity + " did not have priority.");
+                    source.sendPlainMessage(
+                            update.changed()
+                                    ? "Priority removed for " + identity + "."
+                                    : identity + " did not have priority.");
                 }
             }
         } catch (IOException | RuntimeException exception) {
             logger.error("Could not {} priority for {}", action, identity, exception);
-            source.sendRichMessage("<red>Could not update priority. The previous roster is still active.</red>");
+            source.sendRichMessage(
+                    "<red>Could not update priority. The previous roster is still active.</red>");
         }
     }
 
     private enum CenterTextSize {
-        LARGE("large"), SMALL("small");
+        LARGE("large"),
+        SMALL("small");
 
         private final String configValue;
-        CenterTextSize(String configValue) { this.configValue = configValue; }
+
+        CenterTextSize(String configValue) {
+            this.configValue = configValue;
+        }
 
         static CenterTextSize parse(String value) {
             for (CenterTextSize size : values()) {
@@ -838,15 +1045,15 @@ public final class NordQueuePlugin {
             int minimumClientProtocol,
             int maximumClientProtocol,
             String supportedClientVersions,
-            String incompatibleClientMessage
-    ) {
+            String incompatibleClientMessage) {
         private Settings {
             if (minimumClientProtocol < 0 || maximumClientProtocol < minimumClientProtocol) {
                 throw new IllegalArgumentException("Invalid client protocol range");
             }
             if ((minimumClientProtocol != 0 || maximumClientProtocol != Integer.MAX_VALUE)
                     && supportedClientVersions.isBlank()) {
-                throw new IllegalArgumentException("supported-client-versions is required for a custom protocol range");
+                throw new IllegalArgumentException(
+                        "supported-client-versions is required for a custom protocol range");
             }
             if (incompatibleClientMessage.isBlank()) {
                 throw new IllegalArgumentException("incompatible-client-message must not be empty");
@@ -855,7 +1062,16 @@ public final class NordQueuePlugin {
 
         private static Settings defaults() {
             return new Settings(
-                    "queue", "main", 100, 5L, 1L, 5L, 30L, 1000L, 2200L, CenterTextSize.LARGE,
+                    "queue",
+                    "main",
+                    100,
+                    5L,
+                    1L,
+                    5L,
+                    30L,
+                    1000L,
+                    2200L,
+                    CenterTextSize.LARGE,
                     "<gold>You are first in queue</gold>",
                     "<yellow>Connecting...</yellow>",
                     "<gold>You are first in priority queue</gold>",
@@ -869,8 +1085,11 @@ public final class NordQueuePlugin {
                     "<gray><reason> • <remaining> remaining</gray>",
                     "<red>You are temporarily banned.</red><newline><gray>Reason: <white><reason></white></gray><newline><gray>Remaining: <white><remaining></white></gray>",
                     "<green>Your temporary ban has expired. You joined the end of the queue.</green>",
-                    "", 0, Integer.MAX_VALUE, "", "Incompatible client! Please use <versions>."
-            );
+                    "",
+                    0,
+                    Integer.MAX_VALUE,
+                    "",
+                    "Incompatible client! Please use <versions>.");
         }
 
         private static Settings from(Properties p) {
@@ -882,10 +1101,18 @@ public final class NordQueuePlugin {
                     nonNegativeLong(p, "minimum-wait-seconds", d.minimumWaitSeconds),
                     positiveLong(p, "transfer-interval-seconds", d.transferIntervalSeconds),
                     positiveLong(p, "failed-retry-seconds", d.failedRetrySeconds),
-                    Math.min(300L, positiveLong(p, "connection-attempt-timeout-seconds", d.connectionAttemptTimeoutSeconds)),
-                    Math.max(250L, positiveLong(p, "display-interval-millis", d.displayIntervalMillis)),
+                    Math.min(
+                            300L,
+                            positiveLong(
+                                    p,
+                                    "connection-attempt-timeout-seconds",
+                                    d.connectionAttemptTimeoutSeconds)),
+                    Math.max(
+                            250L,
+                            positiveLong(p, "display-interval-millis", d.displayIntervalMillis)),
                     Math.max(1000L, positiveLong(p, "title-stay-millis", d.titleStayMillis)),
-                    CenterTextSize.parse(p.getProperty("center-text-size", d.centerTextSize.configValue)),
+                    CenterTextSize.parse(
+                            p.getProperty("center-text-size", d.centerTextSize.configValue)),
                     p.getProperty("first-title", d.firstTitle),
                     p.getProperty("first-subtitle", d.firstSubtitle),
                     p.getProperty("priority-first-title", d.priorityFirstTitle),
@@ -900,26 +1127,43 @@ public final class NordQueuePlugin {
                     p.getProperty("ban-message", d.banMessage),
                     p.getProperty("ban-expired-message", d.banExpiredMessage),
                     p.getProperty("nordbans-database-path", d.nordBansDatabasePath),
-                    Integer.parseInt(p.getProperty("minimum-client-protocol", Integer.toString(d.minimumClientProtocol)).trim()),
-                    Integer.parseInt(p.getProperty("maximum-client-protocol", Integer.toString(d.maximumClientProtocol)).trim()),
+                    Integer.parseInt(
+                            p.getProperty(
+                                            "minimum-client-protocol",
+                                            Integer.toString(d.minimumClientProtocol))
+                                    .trim()),
+                    Integer.parseInt(
+                            p.getProperty(
+                                            "maximum-client-protocol",
+                                            Integer.toString(d.maximumClientProtocol))
+                                    .trim()),
                     p.getProperty("supported-client-versions", d.supportedClientVersions).trim(),
-                    p.getProperty("incompatible-client-message", d.incompatibleClientMessage).trim()
-            );
+                    p.getProperty("incompatible-client-message", d.incompatibleClientMessage)
+                            .trim());
         }
 
         private static int positiveInt(Properties p, String key, int fallback) {
-            try { return Math.max(1, Integer.parseInt(p.getProperty(key))); }
-            catch (RuntimeException ignored) { return fallback; }
+            try {
+                return Math.max(1, Integer.parseInt(p.getProperty(key)));
+            } catch (RuntimeException ignored) {
+                return fallback;
+            }
         }
 
         private static long positiveLong(Properties p, String key, long fallback) {
-            try { return Math.max(1L, Long.parseLong(p.getProperty(key))); }
-            catch (RuntimeException ignored) { return fallback; }
+            try {
+                return Math.max(1L, Long.parseLong(p.getProperty(key)));
+            } catch (RuntimeException ignored) {
+                return fallback;
+            }
         }
 
         private static long nonNegativeLong(Properties p, String key, long fallback) {
-            try { return Math.max(0L, Long.parseLong(p.getProperty(key))); }
-            catch (RuntimeException ignored) { return fallback; }
+            try {
+                return Math.max(0L, Long.parseLong(p.getProperty(key)));
+            } catch (RuntimeException ignored) {
+                return fallback;
+            }
         }
     }
 }

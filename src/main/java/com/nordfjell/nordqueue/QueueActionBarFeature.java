@@ -34,8 +34,12 @@ final class QueueActionBarFeature {
     void start() {
         synchronized (lock) {
             reloadSettings(true);
-            task = proxy.getScheduler().buildTask(owner, this::tick)
-                .delay(1, TimeUnit.SECONDS).repeat(1, TimeUnit.SECONDS).schedule();
+            task =
+                    proxy.getScheduler()
+                            .buildTask(owner, this::tick)
+                            .delay(1, TimeUnit.SECONDS)
+                            .repeat(1, TimeUnit.SECONDS)
+                            .schedule();
         }
     }
 
@@ -52,7 +56,9 @@ final class QueueActionBarFeature {
             startedAt = System.nanoTime();
             return true;
         } catch (Exception error) {
-            logger.error("Could not load rotating Action Bar configuration; keeping previous settings", error);
+            logger.error(
+                    "Could not load rotating Action Bar configuration; keeping previous settings",
+                    error);
             return false;
         }
     }
@@ -80,26 +86,48 @@ final class QueueActionBarFeature {
             Player player = proxy.getPlayer(id).orElse(null);
             if (player == null || !owner.isQueued(id)) continue;
             int position = snapshot.absolutePosition(id);
-            if (position <= 0 || !player.isActive() || player.getCurrentServer()
-                    .map(connection -> !connection.getServerInfo().getName().equalsIgnoreCase(owner.queueServerName()))
-                    .orElse(true)) continue;
-            player.sendActionBar(frame.computeIfAbsent(id, key -> mini.deserialize(template,
-                Placeholder.unparsed("position", Integer.toString(position)),
-                Placeholder.unparsed("size", Integer.toString(snapshot.size())),
-                Placeholder.unparsed("regular_size", Integer.toString(snapshot.regularSize())),
-                Placeholder.unparsed("priority_size", Integer.toString(snapshot.prioritySize())),
-                Placeholder.unparsed("estimate", QueueEstimate.format(position)),
-                Placeholder.unparsed("priority_estimate", priorityEstimate),
-                Placeholder.unparsed("regular_estimate", regularEstimate),
-                Placeholder.unparsed("skipped_last_hour", skippedLastHour))));
+            if (position <= 0
+                    || !player.isActive()
+                    || player.getCurrentServer()
+                            .map(
+                                    connection ->
+                                            !connection
+                                                    .getServerInfo()
+                                                    .getName()
+                                                    .equalsIgnoreCase(owner.queueServerName()))
+                            .orElse(true)) continue;
+            player.sendActionBar(
+                    frame.computeIfAbsent(
+                            id,
+                            key ->
+                                    mini.deserialize(
+                                            template,
+                                            Placeholder.unparsed(
+                                                    "position", Integer.toString(position)),
+                                            Placeholder.unparsed(
+                                                    "size", Integer.toString(snapshot.size())),
+                                            Placeholder.unparsed(
+                                                    "regular_size",
+                                                    Integer.toString(snapshot.regularSize())),
+                                            Placeholder.unparsed(
+                                                    "priority_size",
+                                                    Integer.toString(snapshot.prioritySize())),
+                                            Placeholder.unparsed(
+                                                    "estimate", QueueEstimate.format(position)),
+                                            Placeholder.unparsed(
+                                                    "priority_estimate", priorityEstimate),
+                                            Placeholder.unparsed(
+                                                    "regular_estimate", regularEstimate),
+                                            Placeholder.unparsed(
+                                                    "skipped_last_hour", skippedLastHour))));
         }
     }
 
     String health() {
         synchronized (lock) {
             return settings != null && !stopped
-                ? "actionbar=ready, messages=" + settings.messages().size()
-                : "actionbar=blocked";
+                    ? "actionbar=ready, messages=" + settings.messages().size()
+                    : "actionbar=blocked";
         }
     }
 

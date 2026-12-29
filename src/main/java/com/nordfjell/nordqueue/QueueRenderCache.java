@@ -8,12 +8,17 @@ import java.util.concurrent.ConcurrentMap;
 final class QueueRenderCache<T> {
     private long version = -1;
     private Object settings;
-    private int message, skipped;
+    private int message;
+    private int skipped;
     private ConcurrentMap<UUID, T> values;
 
-    synchronized ConcurrentMap<UUID, T> frame(QueueSnapshot snapshot, Object config, int index, int skips) {
-        if (values == null || version != snapshot.version() || settings != config
-                || message != index || skipped != skips) {
+    synchronized ConcurrentMap<UUID, T> frame(
+            QueueSnapshot snapshot, Object config, int index, int skips) {
+        if (values == null
+                || version != snapshot.version()
+                || settings != config
+                || message != index
+                || skipped != skips) {
             version = snapshot.version();
             settings = config;
             message = index;

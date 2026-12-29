@@ -10,4 +10,3 @@ final class QueueEstimate {
         return (minutes / 60L) + " h " + (minutes % 60L) + " min";
     }
 }
-

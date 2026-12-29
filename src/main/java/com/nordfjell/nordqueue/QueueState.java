@@ -16,7 +16,11 @@ final class QueueState<T> {
         final UUID id;
         final T owner;
         boolean banNoticeShown;
-        Session(UUID id, T owner) { this.id = id; this.owner = owner; }
+
+        Session(UUID id, T owner) {
+            this.id = id;
+            this.owner = owner;
+        }
     }
 
     private static final class Entry<T> {
@@ -24,6 +28,7 @@ final class QueueState<T> {
         final long queuedAt;
         long retryAfter = Long.MIN_VALUE;
         boolean priority;
+
         Entry(Session<T> session, boolean priority, long now) {
             this.session = session;
             this.priority = priority;
@@ -37,6 +42,7 @@ final class QueueState<T> {
         private final Entry<T> entry;
         private boolean admissionConsumed;
         private boolean admissionCounted;
+
         Attempt(Entry<T> entry, String target) {
             this.entry = entry;
             this.session = entry.session;
@@ -98,12 +104,29 @@ final class QueueState<T> {
         changed();
     }
 
-    synchronized boolean contains(UUID id) { return entries.containsKey(id); }
-    synchronized boolean priority(UUID id) { return priority.containsKey(id); }
-    synchronized int size() { return entries.size(); }
-    synchronized int regularSize() { return regular.size(); }
-    synchronized int prioritySize() { return priority.size(); }
-    synchronized Attempt<T> pending() { return pending; }
+    synchronized boolean contains(UUID id) {
+        return entries.containsKey(id);
+    }
+
+    synchronized boolean priority(UUID id) {
+        return priority.containsKey(id);
+    }
+
+    synchronized int size() {
+        return entries.size();
+    }
+
+    synchronized int regularSize() {
+        return regular.size();
+    }
+
+    synchronized int prioritySize() {
+        return priority.size();
+    }
+
+    synchronized Attempt<T> pending() {
+        return pending;
+    }
 
     synchronized void rebalance(Predicate<T> isPriority) {
         List<Entry<T>> ordered = new ArrayList<>(priority.values());
@@ -118,14 +141,23 @@ final class QueueState<T> {
     }
 
     synchronized void prune(Predicate<T> isActive) {
-        List<Session<T>> stale = sessions.values().stream()
-            .filter(session -> !isActive.test(session.owner)).toList();
+        List<Session<T>> stale =
+                sessions.values().stream()
+                        .filter(session -> !isActive.test(session.owner))
+                        .toList();
         for (Session<T> session : stale) end(session.id, session.owner);
     }
 
-    synchronized Attempt<T> select(IntSupplier connected, int capacity, long now, long minimumWait, long interval,
-                                   String target, Predicate<T> eligible) {
-        if (closed || pending != null || now < nextTransferAt || connected.getAsInt() >= capacity) return null;
+    synchronized Attempt<T> select(
+            IntSupplier connected,
+            int capacity,
+            long now,
+            long minimumWait,
+            long interval,
+            String target,
+            Predicate<T> eligible) {
+        if (closed || pending != null || now < nextTransferAt || connected.getAsInt() >= capacity)
+            return null;
         Entry<T> chosen = candidate(priority, now, minimumWait, eligible);
         if (chosen == null) chosen = candidate(regular, now, minimumWait, eligible);
         if (chosen == null) return null;
@@ -134,18 +166,23 @@ final class QueueState<T> {
         return pending;
     }
 
-    private Entry<T> candidate(LinkedHashMap<UUID, Entry<T>> group, long now, long wait,
-                               Predicate<T> eligible) {
+    private Entry<T> candidate(
+            LinkedHashMap<UUID, Entry<T>> group, long now, long wait, Predicate<T> eligible) {
         for (Entry<T> entry : group.values()) {
-            if (now - entry.queuedAt >= wait && now >= entry.retryAfter
-                    && current(entry.session) && eligible.test(entry.session.owner)) return entry;
+            if (now - entry.queuedAt >= wait
+                    && now >= entry.retryAfter
+                    && current(entry.session)
+                    && eligible.test(entry.session.owner)) return entry;
         }
         return null;
     }
 
     synchronized boolean consumeAdmission(Session<T> session, String target) {
-        if (!current(session) || pending == null || pending.session != session
-                || !pending.target.equalsIgnoreCase(target) || pending.admissionConsumed
+        if (!current(session)
+                || pending == null
+                || pending.session != session
+                || !pending.target.equalsIgnoreCase(target)
+                || pending.admissionConsumed
                 || entries.get(session.id) != pending.entry) return false;
         pending.admissionConsumed = true;
         return true;
@@ -166,8 +203,9 @@ final class QueueState<T> {
     }
 
     synchronized boolean relevant(Attempt<T> attempt) {
-        return pending == attempt && current(attempt.session)
-            && entries.get(attempt.session.id) == attempt.entry;
+        return pending == attempt
+                && current(attempt.session)
+                && entries.get(attempt.session.id) == attempt.entry;
     }
 
     synchronized boolean finish(Attempt<T> attempt, boolean success, long now, long retryDelay) {
@@ -229,8 +267,15 @@ final class QueueState<T> {
             ids.add(id);
             absolute.put(id, ids.size());
         }
-        cached = new QueueSnapshot(version, ids, positions, absolute,
-            new HashSet<>(priority.keySet()), regular.size(), priority.size());
+        cached =
+                new QueueSnapshot(
+                        version,
+                        ids,
+                        positions,
+                        absolute,
+                        new HashSet<>(priority.keySet()),
+                        regular.size(),
+                        priority.size());
         return cached;
     }
 
@@ -244,5 +289,8 @@ final class QueueState<T> {
         changed();
     }
 
-    private void changed() { version++; cached = null; }
+    private void changed() {
+        version++;
+        cached = null;
+    }
 }

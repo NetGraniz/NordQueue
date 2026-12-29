@@ -23,11 +23,18 @@ record ActionBarSettings(long intervalSeconds, List<String> messages) {
             Files.createDirectories(path.getParent());
             Properties defaults = new Properties();
             defaults.setProperty("interval-seconds", "7");
-            defaults.setProperty("message.1", "<gold>Players who have skipped the queue in the last hour: <skipped_last_hour></gold>");
-            defaults.setProperty("message.2", "<gold>Priority Queue Estimated Wait: <priority_estimate></gold>");
-            defaults.setProperty("message.3", "<gold>Non-Priority Queue Estimated Wait: <regular_estimate></gold>");
+            defaults.setProperty(
+                    "message.1",
+                    "<gold>Players who have skipped the queue in the last hour: <skipped_last_hour></gold>");
+            defaults.setProperty(
+                    "message.2", "<gold>Priority Queue Estimated Wait: <priority_estimate></gold>");
+            defaults.setProperty(
+                    "message.3",
+                    "<gold>Non-Priority Queue Estimated Wait: <regular_estimate></gold>");
             try (OutputStream output = Files.newOutputStream(path)) {
-                defaults.store(output, "NordQueue rotating Action Bar settings. MiniMessage formatting is supported.");
+                defaults.store(
+                        output,
+                        "NordQueue rotating Action Bar settings. MiniMessage formatting is supported.");
             }
         }
         Properties properties = new Properties();
@@ -46,7 +53,8 @@ record ActionBarSettings(long intervalSeconds, List<String> messages) {
         }
         for (int index = 0; index < numbered.size(); index++) {
             if (numbered.get(index).getKey() != index + 1) {
-                throw new IllegalArgumentException("Action Bar message numbers must be contiguous from message.1");
+                throw new IllegalArgumentException(
+                        "Action Bar message numbers must be contiguous from message.1");
             }
         }
         return new ActionBarSettings(interval, numbered.stream().map(Map.Entry::getValue).toList());
@@ -70,16 +78,19 @@ record ActionBarSettings(long intervalSeconds, List<String> messages) {
         for (Map.Entry<Object, Object> entry : properties.entrySet()) {
             String key = entry.getKey().toString();
             if (key.equals("interval-seconds")) continue;
-            if (!key.startsWith(MESSAGE_PREFIX)) throw new IllegalArgumentException("Unknown Action Bar setting: " + key);
+            if (!key.startsWith(MESSAGE_PREFIX))
+                throw new IllegalArgumentException("Unknown Action Bar setting: " + key);
             int number;
             try {
                 number = Integer.parseInt(key.substring(MESSAGE_PREFIX.length()));
             } catch (NumberFormatException malformed) {
-                throw new IllegalArgumentException("Action Bar message keys must use message.<number>", malformed);
+                throw new IllegalArgumentException(
+                        "Action Bar message keys must use message.<number>", malformed);
             }
             String message = entry.getValue().toString();
             if (number < 1 || message.isBlank() || message.length() > 2048) {
-                throw new IllegalArgumentException("Action Bar messages must be numbered from 1 and contain 1..2048 characters");
+                throw new IllegalArgumentException(
+                        "Action Bar messages must be numbered from 1 and contain 1..2048 characters");
             }
             validate(message);
             numbered.add(Map.entry(number, message));
@@ -88,14 +99,15 @@ record ActionBarSettings(long intervalSeconds, List<String> messages) {
     }
 
     private static void validate(String message) {
-        MINI.deserialize(message,
-            Placeholder.unparsed("position", "1"),
-            Placeholder.unparsed("size", "1"),
-            Placeholder.unparsed("regular_size", "1"),
-            Placeholder.unparsed("priority_size", "1"),
-            Placeholder.unparsed("estimate", "0 min"),
-            Placeholder.unparsed("priority_estimate", "0 min"),
-            Placeholder.unparsed("regular_estimate", "0 min"),
-            Placeholder.unparsed("skipped_last_hour", "0"));
+        MINI.deserialize(
+                message,
+                Placeholder.unparsed("position", "1"),
+                Placeholder.unparsed("size", "1"),
+                Placeholder.unparsed("regular_size", "1"),
+                Placeholder.unparsed("priority_size", "1"),
+                Placeholder.unparsed("estimate", "0 min"),
+                Placeholder.unparsed("priority_estimate", "0 min"),
+                Placeholder.unparsed("regular_estimate", "0 min"),
+                Placeholder.unparsed("skipped_last_hour", "0"));
     }
 }
