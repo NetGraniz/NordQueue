@@ -17,4 +17,6 @@ The script runs `mvn clean verify`, checks the exact shaded release JAR, and val
 
 Pushes to `main` and manual runs build and verify the project. Download the binaries and `SHA256SUMS.txt` from the Actions run for seven days.
 
-To publish, push a new tag `vX.Y.Z` matching the root `pom.xml` version. Only a tag push creates a GitHub Release, after the build and checksum verification succeed. Existing releases are never overwritten.
+Increase the root `pom.xml` version (X.Y.Z) and push to `main` to publish automatically. CI compares the version with the commit before the entire push. After a successful build and checksum verification, it tags the tested commit as `vX.Y.Z` and publishes a GitHub Release.
+
+Unchanged or lower versions and manual builds do not publish. You can still push a matching version tag manually. Existing tags and releases are never overwritten.

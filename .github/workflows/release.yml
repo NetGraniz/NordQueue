@@ -11,12 +11,18 @@ permissions:
 
 jobs:
   build:
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Check project version
+        id: version
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
           $version = ([xml](Get-Content pom.xml -Raw)).project.version
           if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "Expected a numeric release version in pom.xml" }
@@ -24,6 +30,16 @@ jobs:
             throw "Tag must match pom.xml (v$version)"
           }
           "VERSION=$version" >> $env:GITHUB_ENV
+          if ($env:GITHUB_EVENT_NAME -ne 'push') { return }
+          if ($env:GITHUB_REF -eq 'refs/heads/main' -and $env:BEFORE -notmatch '^0+$') {
+            $oldPom = git show "${env:BEFORE}:pom.xml"
+            if ($LASTEXITCODE) { throw "Cannot read pom.xml before this push" }
+            $previous = ([xml]($oldPom -join "`n")).project.version
+            if ([version]$version -le [version]$previous) { return }
+          } elseif ($env:GITHUB_REF_TYPE -ne 'tag') {
+            return
+          }
+          "tag=v$version" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -51,7 +67,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: needs.build.outputs.tag != ''
+    concurrency: release-${{ needs.build.outputs.tag }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -62,10 +79,24 @@ jobs:
           name: NordQueue
       - name: Verify and publish release
         env:
+          TAG: ${{ needs.build.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check SHA256SUMS.txt
+          repo="repos/$GITHUB_REPOSITORY"
+          ref="refs/tags/$TAG"
+          existing=$(gh api "$repo/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"$ref\") | .ref")
+          if [[ -z "$existing" ]]; then
+            gh api --method POST "$repo/git/refs" -f ref="$ref" -f sha="$GITHUB_SHA" --silent
+          elif [[ "$(gh api "$repo/commits/$TAG" --jq .sha)" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $TAG already points to a different commit"
+            exit 1
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists"
+            exit 0
+          fi
           { echo '### SHA-256'; echo; sed 's/^/    /' SHA256SUMS.txt; } > notes.md
-          gh release create "$GITHUB_REF_NAME" *.jar SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "NordQueue ${GITHUB_REF_NAME#v}" \
+          gh release create "$TAG" *.jar SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "NordQueue ${TAG#v}" \
             --generate-notes --notes-file notes.md
