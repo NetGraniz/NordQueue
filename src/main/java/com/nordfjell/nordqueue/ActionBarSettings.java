@@ -38,6 +38,21 @@ record ActionBarSettings(long intervalSeconds, List<String> messages) {
     }
 
     private static ActionBarSettings from(Properties properties) {
+        long interval = readInterval(properties);
+        List<Map.Entry<Integer, String>> numbered = readMessages(properties);
+        numbered.sort(Comparator.comparingInt(Map.Entry::getKey));
+        if (numbered.isEmpty() || numbered.size() > 20) {
+            throw new IllegalArgumentException("Configure between 1 and 20 Action Bar messages");
+        }
+        for (int index = 0; index < numbered.size(); index++) {
+            if (numbered.get(index).getKey() != index + 1) {
+                throw new IllegalArgumentException("Action Bar message numbers must be contiguous from message.1");
+            }
+        }
+        return new ActionBarSettings(interval, numbered.stream().map(Map.Entry::getValue).toList());
+    }
+
+    private static long readInterval(Properties properties) {
         long interval;
         try {
             interval = Long.parseLong(properties.getProperty("interval-seconds", "7").trim());
@@ -47,7 +62,10 @@ record ActionBarSettings(long intervalSeconds, List<String> messages) {
         if (interval < 1 || interval > 3600) {
             throw new IllegalArgumentException("interval-seconds must be between 1 and 3600");
         }
+        return interval;
+    }
 
+    private static List<Map.Entry<Integer, String>> readMessages(Properties properties) {
         List<Map.Entry<Integer, String>> numbered = new ArrayList<>();
         for (Map.Entry<Object, Object> entry : properties.entrySet()) {
             String key = entry.getKey().toString();
@@ -66,16 +84,7 @@ record ActionBarSettings(long intervalSeconds, List<String> messages) {
             validate(message);
             numbered.add(Map.entry(number, message));
         }
-        numbered.sort(Comparator.comparingInt(Map.Entry::getKey));
-        if (numbered.isEmpty() || numbered.size() > 20) {
-            throw new IllegalArgumentException("Configure between 1 and 20 Action Bar messages");
-        }
-        for (int index = 0; index < numbered.size(); index++) {
-            if (numbered.get(index).getKey() != index + 1) {
-                throw new IllegalArgumentException("Action Bar message numbers must be contiguous from message.1");
-            }
-        }
-        return new ActionBarSettings(interval, numbered.stream().map(Map.Entry::getValue).toList());
+        return numbered;
     }
 
     private static void validate(String message) {

@@ -55,7 +55,7 @@ import java.util.concurrent.ScheduledExecutorService;
 @Plugin(
         id = "nordqueue",
         name = "NordQueue",
-        version = "2.0.8",
+        version = "2.0.9",
         description = "Lightweight queue and backend failover for Nord Fjell",
         authors = {"Nord Fjell"}
 )
@@ -188,27 +188,27 @@ public final class NordQueuePlugin {
         if(notices!=null)notices.connected(player);
         if(queueTab!=null)queueTab.connected(player,current.equalsIgnoreCase(settings.queueServer));
         if (current.equalsIgnoreCase(settings.queueServer)) {
-            Optional<SuspendedBan> ban = activeBan(player);
-            if (ban.isPresent()) {
-                remove(player);
-                showBanNotice(player, ban.get());
-            } else enqueue(player);
+            activeBan(player).ifPresentOrElse(ban -> showBanNotice(player, ban), () -> enqueue(player));
         } else if (current.equalsIgnoreCase(settings.mainServer)) {
-            Optional<SuspendedBan> ban = activeBan(player);
-            if (ban.isPresent() || !banAdmissionReady()) {
-                remove(player);
-                proxy.getServer(settings.queueServer).ifPresentOrElse(
-                    queue -> player.createConnectionRequest(queue).fireAndForget(),
-                    () -> player.disconnect(ban.map(this::banMessage).orElse(Component.text("Ban checks are temporarily unavailable."))));
-                return;
-            }
-            QueueState.Attempt<Player> completed = queueState.arrived(session(player));
-            if (completed != null) {
-                cancelTimeout(completed);
-                if (queueState.priority(completed) && queueState.markAdmissionCounted(completed)) recordPrioritySkip();
-            }
-            player.clearTitle();
+            arrivedAtMain(player);
         }
+    }
+
+    private void arrivedAtMain(Player player) {
+        Optional<SuspendedBan> ban = activeBan(player);
+        if (ban.isPresent() || !banAdmissionReady()) {
+            remove(player);
+            proxy.getServer(settings.queueServer).ifPresentOrElse(
+                queue -> player.createConnectionRequest(queue).fireAndForget(),
+                () -> player.disconnect(ban.map(this::banMessage).orElse(Component.text("Ban checks are temporarily unavailable."))));
+            return;
+        }
+        QueueState.Attempt<Player> completed = queueState.arrived(session(player));
+        if (completed != null) {
+            cancelTimeout(completed);
+            if (queueState.priority(completed) && queueState.markAdmissionCounted(completed)) recordPrioritySkip();
+        }
+        player.clearTitle();
     }
 
     @Subscribe(priority = Short.MIN_VALUE)
@@ -377,62 +377,80 @@ public final class NordQueuePlugin {
     }
 
     private void tryTransfer(long generation) {
-        QueueState.Attempt<Player> attempt;
-        RegisteredServer main;
-        Settings config;
+        Transfer transfer = reserveTransfer(generation);
+        if (transfer == null) return;
         synchronized (taskLock) {
-            if (stopping || generation != taskGeneration.get()) return;
-            if (!banAdmissionReady()) return;
-            config = settings;
-            Optional<RegisteredServer> target = proxy.getServer(config.mainServer);
-            if (target.isEmpty()) return;
-            main = target.get();
+            QueueState.Attempt<Player> attempt = transfer.attempt();
+            if (stopping || !queueState.relevant(attempt)) {
+                queueState.finish(attempt, false, nowMillis(), 0);
+                return;
+            }
+            connect(transfer);
+        }
+    }
+
+    private record Transfer(QueueState.Attempt<Player> attempt, RegisteredServer main, Settings config) {}
+
+    private Transfer reserveTransfer(long generation) {
+        synchronized (taskLock) {
+            if (stopping || generation != taskGeneration.get() || !banAdmissionReady()) return null;
+            Settings config = settings;
+            RegisteredServer main = proxy.getServer(config.mainServer).orElse(null);
+            if (main == null) return null;
             queueState.prune(Player::isActive);
-            attempt = queueState.select(() -> main.getPlayersConnected().size(), config.mainCapacity,
+            var attempt = queueState.select(() -> main.getPlayersConnected().size(), config.mainCapacity,
                     nowMillis(), TimeUnit.SECONDS.toMillis(config.minimumWaitSeconds),
                     TimeUnit.SECONDS.toMillis(config.transferIntervalSeconds), config.mainServer,
                     player -> isOnServer(player, config.queueServer) && activeBan(player).isEmpty());
+            return attempt == null ? null : new Transfer(attempt, main, config);
         }
-        if (attempt == null) return;
+    }
+
+    private void connect(Transfer transfer) {
+        var attempt = transfer.attempt();
         Player player = attempt.session.owner;
-        synchronized (taskLock) {
-        if (stopping || !queueState.relevant(attempt)) {
-            queueState.finish(attempt, false, nowMillis(), 0);
-            return;
-        }
+        Settings config = transfer.config();
         try {
-            ScheduledTask timeout = proxy.getScheduler().buildTask(this, () -> {
-                synchronized (taskLock) {
-                    if (queueState.expire(attempt)) {
-                        logger.warn("Backend connection attempt timed out for {}; disconnecting the old session", player.getUsername());
-                        player.disconnect(Component.text("Connection to the main server timed out. Please reconnect."));
-                    }
-                    cancelTimeout(attempt);
-                }
-            }).delay(config.connectionAttemptTimeoutSeconds, TimeUnit.SECONDS).schedule();
+            ScheduledTask timeout = proxy.getScheduler().buildTask(this, () -> expireTransfer(attempt))
+                    .delay(config.connectionAttemptTimeoutSeconds, TimeUnit.SECONDS).schedule();
             attemptTimeouts.put(attempt, timeout);
             player.sendActionBar(component(config.connectingMessage));
-            player.createConnectionRequest(main).connect().whenComplete((result, throwable) -> {
-                if (throwable == null && result != null
-                        && result.getStatus() == ConnectionRequestBuilder.Status.CONNECTION_CANCELLED
-                        && queueState.admissionConsumed(attempt) && queueState.relevant(attempt)) {
-                    // Another request for this same player may have consumed the admission.
-                    // Keep its reservation until arrival/disconnect/watchdog, not until this cancellation.
-                    return;
-                }
-                boolean successful = throwable == null && result != null && result.isSuccessful();
-                if (queueState.finish(attempt, successful,
-                        nowMillis(), TimeUnit.SECONDS.toMillis(config.failedRetrySeconds))) {
-                    cancelTimeout(attempt);
-                    if (successful && queueState.priority(attempt)
-                            && queueState.markAdmissionCounted(attempt)) recordPrioritySkip();
-                }
-            });
+            player.createConnectionRequest(transfer.main()).connect().whenComplete(
+                    (result, error) -> finishTransfer(transfer, result, error));
         } catch (RuntimeException exception) {
             queueState.finish(attempt, false, nowMillis(), TimeUnit.SECONDS.toMillis(config.failedRetrySeconds));
             cancelTimeout(attempt);
             logger.warn("Could not start a queued backend connection", exception);
         }
+    }
+
+    private void expireTransfer(QueueState.Attempt<Player> attempt) {
+        Player player = attempt.session.owner;
+        synchronized (taskLock) {
+            if (queueState.expire(attempt)) {
+                logger.warn("Backend connection attempt timed out for {}; disconnecting the old session", player.getUsername());
+                player.disconnect(Component.text("Connection to the main server timed out. Please reconnect."));
+            }
+            cancelTimeout(attempt);
+        }
+    }
+
+    private void finishTransfer(Transfer transfer, ConnectionRequestBuilder.Result result, Throwable throwable) {
+        var attempt = transfer.attempt();
+        Settings config = transfer.config();
+        if (throwable == null && result != null
+                && result.getStatus() == ConnectionRequestBuilder.Status.CONNECTION_CANCELLED
+                && queueState.admissionConsumed(attempt) && queueState.relevant(attempt)) {
+            // Another request for this same player may have consumed the admission.
+            // Keep its reservation until arrival/disconnect/watchdog, not until this cancellation.
+            return;
+        }
+        boolean successful = throwable == null && result != null && result.isSuccessful();
+        if (queueState.finish(attempt, successful,
+                nowMillis(), TimeUnit.SECONDS.toMillis(config.failedRetrySeconds))) {
+            cancelTimeout(attempt);
+            if (successful && queueState.priority(attempt)
+                    && queueState.markAdmissionCounted(attempt)) recordPrioritySkip();
         }
     }
 
@@ -461,30 +479,39 @@ public final class NordQueuePlugin {
     private boolean banAdmissionReady(){BanDatabaseReader reader=banReader;return reader==null||reader.ready();}
 
     private void refreshBans() {
+        reportBanHealth();
+        for (Player player : proxy.getAllPlayers()) {
+            if (!isCurrent(player)) continue;
+            Optional<SuspendedBan> active = activeBan(player);
+            if (active.isPresent()) enforceBan(player, active.get());
+            else if (queueState.hasBanNotice(session(player))) releaseBan(player);
+        }
+    }
+
+    private void reportBanHealth() {
         BanDatabaseReader reader=banReader;String problem=reader==null ? "" : reader.problem();
         if(!problem.equals(reportedBanProblem)) {
             if(problem.isEmpty())logger.info("NordBans database reader recovered; main admission is available.");
             else logger.error("NordBans database unavailable ({}); main admission is closed.",problem);
             reportedBanProblem=problem;
         }
-        for(Player player:proxy.getAllPlayers()) {
-            if(!isCurrent(player))continue;
-            Optional<SuspendedBan> active=activeBan(player);
-            if(active.isPresent()){
-                showBanNotice(player, active.get());
-                if(isOnServer(player,settings.mainServer))proxy.getServer(settings.queueServer).ifPresent(queue->player.createConnectionRequest(queue).fireAndForget());
-                continue;
-            }
-            if(!queueState.hasBanNotice(session(player)))continue;
-            // Use the exact active connection, not a name lookup that can target a replacement session.
-            synchronized(queueState) {
-                if(!isCurrent(player) || activeBan(player).isPresent())continue;
-                queueState.clearBanNotice(session(player));
-                player.clearTitle();
-                if (isOnServer(player, settings.queueServer)) {
-                    player.sendMessage(component(settings.banExpiredMessage));
-                    enqueueRegular(player);
-                }
+    }
+
+    private void enforceBan(Player player, SuspendedBan ban) {
+        showBanNotice(player, ban);
+        if (isOnServer(player, settings.mainServer))
+            proxy.getServer(settings.queueServer).ifPresent(queue -> player.createConnectionRequest(queue).fireAndForget());
+    }
+
+    private void releaseBan(Player player) {
+        // Use the exact active connection, not a name lookup that can target a replacement session.
+        synchronized(queueState) {
+            if(!isCurrent(player) || activeBan(player).isPresent())return;
+            queueState.clearBanNotice(session(player));
+            player.clearTitle();
+            if (isOnServer(player, settings.queueServer)) {
+                player.sendMessage(component(settings.banExpiredMessage));
+                enqueueRegular(player);
             }
         }
     }
@@ -664,10 +691,13 @@ public final class NordQueuePlugin {
         public void execute(Invocation invocation) {
             String[] arguments = invocation.arguments();
             if (arguments.length == 1 && arguments[0].equalsIgnoreCase("reload")) {
-                queueReload(invocation.source(),true);
+                queueReload(invocation.source());
                 return;
             }
-            if(arguments.length==1&&arguments[0].equalsIgnoreCase("health")){invocation.source().sendPlainMessage((notices==null?"notices=unavailable":notices.health())+"; "+(queueTab==null?"tab=unavailable":queueTab.health())+"; "+(actionBar==null?"actionbar=unavailable":actionBar.health())+"; bans="+(banReader==null?"disabled":banReader.problem().isEmpty()?"ready":banReader.problem()));return;}
+            if (arguments.length == 1 && arguments[0].equalsIgnoreCase("health")) {
+                invocation.source().sendPlainMessage(healthSummary());
+                return;
+            }
             if (arguments.length == 3 && arguments[0].equalsIgnoreCase("priority")) {
                 managePriority(invocation.source(), arguments[1], arguments[2]);
                 return;
@@ -678,21 +708,42 @@ public final class NordQueuePlugin {
                     + "/nordqueue priority &lt;add|remove|status&gt; &lt;username|uuid&gt;</gray>");
         }
 
-        private void queueReload(CommandSource source,boolean all){
-            if(!settingsReloadPending.compareAndSet(false,true)){source.sendPlainMessage("NordQueue reload is already pending.");return;}
+        private String healthSummary() {
+            BanDatabaseReader reader = banReader;
+            String bans = reader == null ? "disabled" : reader.problem();
+            return (notices == null ? "notices=unavailable" : notices.health()) + "; "
+                    + (queueTab == null ? "tab=unavailable" : queueTab.health()) + "; "
+                    + (actionBar == null ? "actionbar=unavailable" : actionBar.health())
+                    + "; bans=" + (bans.isEmpty() ? "ready" : bans);
+        }
+
+        private void queueReload(CommandSource source) {
+            if (!settingsReloadPending.compareAndSet(false, true)) {
+                source.sendPlainMessage("NordQueue reload is already pending.");
+                return;
+            }
             source.sendPlainMessage("NordQueue reload queued.");
-            proxy.getScheduler().buildTask(NordQueuePlugin.this,()->{
-                boolean ok;
-                try{
-                    if(all){ok=reloadSettings();if(ok){configureBanReader();startTasks();}}
-                    else ok=true;
-                    if(ok&&queueTab!=null)ok=queueTab.reload();
-                    if(ok&&all&&actionBar!=null)ok=actionBar.reload();
-                    if(ok&&all&&notices!=null&&!notices.reload(source))ok=false;
-                    source.sendPlainMessage(ok?"NordQueue configuration reloaded.":"NordQueue reload rejected; previous settings retained.");
-                }catch(RuntimeException error){logger.error("NordQueue reload failed",error);source.sendPlainMessage("NordQueue reload failed; previous settings retained.");}
-                finally{settingsReloadPending.set(false);}
+            proxy.getScheduler().buildTask(NordQueuePlugin.this, () -> {
+                try {
+                    boolean ok = reloadFeatures(source);
+                    source.sendPlainMessage(ok ? "NordQueue configuration reloaded."
+                            : "NordQueue reload rejected; previous settings retained.");
+                } catch (RuntimeException error) {
+                    logger.error("NordQueue reload failed", error);
+                    source.sendPlainMessage("NordQueue reload failed; previous settings retained.");
+                } finally {
+                    settingsReloadPending.set(false);
+                }
             }).schedule();
+        }
+
+        private boolean reloadFeatures(CommandSource source) {
+            if (!reloadSettings()) return false;
+            configureBanReader();
+            startTasks();
+            if (queueTab != null && !queueTab.reload()) return false;
+            if (actionBar != null && !actionBar.reload()) return false;
+            return notices == null || notices.reload(source);
         }
 
         private void managePriority(CommandSource source, String action, String identity) {

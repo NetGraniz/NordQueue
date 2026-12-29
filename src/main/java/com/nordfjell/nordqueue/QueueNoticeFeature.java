@@ -25,7 +25,46 @@ final class QueueNoticeFeature {
     private Optional<ServerConnection> connection(Player p){return p.getCurrentServer().filter(c->c.getServerInfo().getName().equalsIgnoreCase(owner.queueServerName()));}
     void connected(Player p){synchronized(lifecycle){if(stopping)return;Optional<ServerConnection> c=connection(p);if(c.isPresent()){long delay=settings==null?TimeUnit.MILLISECONDS.toNanos(750):settings.initialDelayNanos();if(!schedule.track(p.getUniqueId(),p,c.get(),System.nanoTime(),delay))dropped++;}else schedule.remove(p.getUniqueId(),p);}}
     void disconnected(Player p){synchronized(lifecycle){schedule.remove(p.getUniqueId(),p);}}
-    private void tick(){if(!ticking.compareAndSet(false,true))return;try{synchronized(lifecycle){if(stopping)return;reader.drain(this::publish);NoticeSettings active=settings;if(active==null)return;int budget=Math.min(NoticeSchedule.SCAN_BUDGET,schedule.size()),sent=0;for(int inspected=0;inspected<budget&&sent<NoticeSchedule.SEND_BUDGET;inspected++){if(!dispatchBudget.available(System.nanoTime()))break;var entry=schedule.next();if(entry==null)break;Player p=entry.owner;Optional<ServerConnection> c=p.getCurrentServer();if(!current(p)||c.orElse(null)!=entry.connection||!c.get().getServerInfo().getName().equalsIgnoreCase(owner.queueServerName())){schedule.remove(entry.id,p);continue;}if(!owner.isQueued(entry.id))continue;long now=System.nanoTime();if(!schedule.due(entry,now)||!dispatchBudget.take(now)||!schedule.claim(entry,now,active.intervalNanos()))continue;sent++;if(current(p)&&p.getCurrentServer().orElse(null)==entry.connection&&owner.isQueued(entry.id))p.sendMessage(active.frame());}}}catch(RuntimeException e){logger.warn("Queue notice work failed: {}",e.getClass().getSimpleName());}finally{ticking.set(false);}}
+    private void tick() {
+        if (!ticking.compareAndSet(false, true)) return;
+        try {
+            synchronized (lifecycle) {
+                if (stopping) return;
+                reader.drain(this::publish);
+                if (settings != null) dispatch(settings);
+            }
+        } catch (RuntimeException e) {
+            logger.warn("Queue notice work failed: {}", e.getClass().getSimpleName());
+        } finally {
+            ticking.set(false);
+        }
+    }
+
+    private void dispatch(NoticeSettings active) {
+        int budget = Math.min(NoticeSchedule.SCAN_BUDGET, schedule.size());
+        int sent = 0;
+        for (int inspected = 0; inspected < budget && sent < NoticeSchedule.SEND_BUDGET; inspected++) {
+            if (!dispatchBudget.available(System.nanoTime())) break;
+            var entry = schedule.next();
+            if (entry == null) break;
+            if (sendIfDue(entry, active)) sent++;
+        }
+    }
+
+    private boolean sendIfDue(NoticeSchedule.Entry<Player> entry, NoticeSettings active) {
+        Player player = entry.owner;
+        if (!current(player) || connection(player).orElse(null) != entry.connection) {
+            schedule.remove(entry.id, player);
+            return false;
+        }
+        if (!owner.isQueued(entry.id)) return false;
+        long now = System.nanoTime();
+        if (!schedule.due(entry, now) || !dispatchBudget.take(now)
+                || !schedule.claim(entry, now, active.intervalNanos())) return false;
+        if (current(player) && player.getCurrentServer().orElse(null) == entry.connection
+                && owner.isQueued(entry.id)) player.sendMessage(active.frame());
+        return true;
+    }
     boolean reload(CommandSource source){synchronized(lifecycle){if(stopping||reader==null||!reader.start(loader))return false;requester=source;return true;}}
     String health(){synchronized(lifecycle){return "notices="+(settings!=null&&!stopping?"ready":"blocked")+", tracked="+schedule.size()+", dropped="+dropped;}}
     private void publish(ReloadReader.Outcome<NoticeSettings> outcome){CommandSource source=requester;requester=null;String message;if(outcome.value()!=null){settings=outcome.value();schedule.reset(System.nanoTime(),settings.initialDelayNanos());message="NordQueue notice configuration reloaded.";}else message="NordQueue notice reload rejected; previous configuration retained.";if(source!=null)source.sendMessage(Component.text(message));}
